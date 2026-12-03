@@ -115,10 +115,7 @@
 .mxh-drop--busy .mxh-drop__text, .mxh-drop--over .mxh-drop__text { color: var(--mixer-accent-text); }
 .mxh-bones { flex-direction: row; align-items: center; overflow: hidden; flex-shrink: 0; }
 .mxh-row__line > .mxh-bones { margin-left: 8px; }
-.mxh-bone { height: 16px; min-height: 16px; margin: 0 3px 0 0; padding: 0 7px; border-width: 0; border-radius: 8px; background-color: rgba(255, 255, 255, 0.06); background-image: none; font-size: 9px; -unity-font-style: bold; color: #c8c8c8; scale: 1 1; transition-property: background-color, scale; transition-duration: 0.12s, 0.16s; transition-timing-function: ease-out, ease-out-back; }
-.mxh-bone:hover { background-color: rgba(255, 255, 255, 0.12); color: #ffffff; }
-.mxh-bone.mx-pressed { scale: 0.92 0.92; background-color: var(--mixer-accent-a22); color: var(--mixer-accent-text); }
-.mxh-bone:disabled { opacity: 0.35; }
+/* The bone buttons are Mixer's mini chips (mixer.uss). */
 /* A drag over a bone's button: what is dropped goes under that bone. */
 .mxh-bone.mxh-bone--drop, .mxh-bone.mxh-bone--drop:hover { scale: 1.08 1.08; background-color: var(--mixer-accent-a22); color: var(--mixer-accent-text); }
 /* ReFit (an item that may not fit) and Update (a newer version of an item a tool added): small pills on the second

@@ -198,6 +198,7 @@ namespace Orbiters.Mixer.Editor
             tile.EnableInClassList("mxp-tile--drop", item.IsFolder && dropFolder != null && item.Path == dropFolder);
             tile.EnableInClassList("mxp-tile--ping", pingPath != null && item.Path == pingPath);
             tile.EnableInClassList("mxp-tile--folder", item.IsFolder);
+            tile.EnableInClassList("mxp-tile--dim", matches != null && item.IsFolder && !Searching && !showRecent && !matches.Holds(item.Path));
             tile.tooltip = item.Name + item.Extension + "\n" + (item.MatchLabel != null ? item.MatchLabel + ": " + item.MatchValue + "\n" : "")
                            + (Searching || showRecent ? ParentOf(item.Path) + "\n" : "") + KindAndSize(item) + "\n" + DateText(item);
             var rename = tile.Q<TextField>(className: "mxp-tile__rename");

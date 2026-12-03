@@ -17,6 +17,7 @@ namespace Orbiters.Mixer.Editor
         {
             // The folders' listings first: a window rebuilding on these changes reads them.
             ProjectFiles.Forget(imported.Concat(deleted).Concat(moved).Concat(movedFrom));
+            FolderMatches.Changed(imported, deleted, moved, movedFrom);
             if (Changed != null) Changed(imported.Concat(deleted).Concat(moved).Concat(movedFrom));
         }
     }
@@ -371,10 +372,12 @@ namespace Orbiters.Mixer.Editor
         }
 
         /// <summary>The kind of a file, from its extension (no asset is loaded).</summary>
-        public static ProjectKinds KindOf(ProjectItem item)
+        public static ProjectKinds KindOf(ProjectItem item) => item.IsFolder ? ProjectKinds.Folders : KindOfExtension(item.Extension);
+
+        /// <summary>The kind of a file with this extension (".unity").</summary>
+        public static ProjectKinds KindOfExtension(string extension)
         {
-            if (item.IsFolder) return ProjectKinds.Folders;
-            switch (item.Extension.ToLowerInvariant())
+            switch ((extension ?? string.Empty).ToLowerInvariant())
             {
                 case ".unity": return ProjectKinds.Scenes;
                 case ".prefab": return ProjectKinds.Prefabs;

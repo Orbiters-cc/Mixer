@@ -313,9 +313,7 @@ namespace Orbiters.Mixer.Editor
 
         private void Bone(VisualElement parent, VisualElement row, string label, string what, System.Func<QuickBones, Transform> bone)
         {
-            var button = new Button { text = label, tooltip = "Select the " + what + " bone" };
-            button.AddToClassList("mxh-bone");
-            MixerUi.Press(button, () =>
+            var button = MixerUi.MiniChip(label, "Select the " + what + " bone", () =>
             {
                 var target = RowOf(row)?.Bones;
                 var t = target != null ? bone(target) : null;
@@ -323,8 +321,7 @@ namespace Orbiters.Mixer.Editor
                 BoneSubSelection.Clear();
                 Selection.activeGameObject = t.gameObject;
                 anchorId = t.gameObject.GetInstanceID();
-            });
-            button.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation(), TrickleDown.TrickleDown);
+            }, "mxh-bone");
             // Rows dragged here, prefabs and models from the Project: dropped on the button, they go under that bone.
             button.RegisterCallback<DragEnterEvent>(_ => DragOverBone(button, row, bone));
             button.RegisterCallback<DragUpdatedEvent>(evt => { if (DragOverBone(button, row, bone)) evt.StopPropagation(); });

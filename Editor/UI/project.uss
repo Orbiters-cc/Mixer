@@ -108,6 +108,21 @@ Label.mxp-crumb { padding-top: 3px; }
 .mxp-row--heading, .mxp-row--heading:hover { background-color: rgba(0, 0, 0, 0); padding-left: 10px; }
 .mxp-row--heading .mxp-row__name { font-size: 10px; -unity-font-style: bold; color: #8c8c8c; padding-top: 4px; }
 
+/* A filter on: the folders holding nothing it keeps are dimmed (still readable); the others carry mini chips (mixer.uss)
+   at the right of their line, to what they hold that is not on screen yet. */
+.mxp-trow--dim .mxp-trow__name, .mxp-trow--dim.mxp-trow--root .mxp-trow__name { color: #7c7c7c; }
+.mxp-trow--dim.mxp-trow--current .mxp-trow__name { color: #b4b4b4; }
+.mxp-trow--dim .mxp-trow__icon, .mxp-row--dim .mxp-row__icon { opacity: 0.45; }
+.mxp-trow--dim .mxp-trow__chevron .mx-icon, .mxp-row--dim .mxp-row__chevron .mx-icon { --icon-color: #5e5e5e; }
+.mxp-row--dim .mxp-row__name, .mxp-row--folder.mxp-row--dim .mxp-row__name { color: #7c7c7c; }
+.mxp-row--dim .mxp-row__date { color: #5e5e5e; }
+.mxp-row--dim.mxp-row--picked .mxp-row__name { color: #b4b4b4; }
+.mxp-tile--dim .mxp-tile__name { color: #7c7c7c; }
+.mxp-tile--dim .mxp-tile__image { opacity: 0.45; }
+.mxp-jumps { flex-direction: row; align-items: center; flex-shrink: 0; margin-left: 6px; }
+.mxp-trow > .mxp-jumps { flex-grow: 1; justify-content: flex-end; }
+.mxp-jump { margin: 0 0 0 3px; max-width: 116px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -unity-text-align: middle-center; }
+
 /* Where an asset is used. */
 .mxp-usages { width: 290px; min-width: 220px; flex-shrink: 0; flex-direction: column; background-color: var(--mx-surface); border-left-width: 1px; border-left-color: var(--mx-line); }
 .mxp-usages__header { flex-direction: row; align-items: center; min-height: 44px; padding: 6px 4px 6px 10px; border-bottom-width: 1px; border-bottom-color: var(--mx-line); }

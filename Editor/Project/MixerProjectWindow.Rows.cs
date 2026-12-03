@@ -16,7 +16,9 @@ namespace Orbiters.Mixer.Editor
         internal const string RecentPath = "\u0001recent";
         internal const string PackagesPath = "Packages";
         private const int UnfoldLimit = 1500;
-        private const int NameLimit = 400, InsideLimit = 300;
+        private const int InsideLimit = 300;
+        /// <summary>The names a search lists at most (tests lower it).</summary>
+        internal static int NameLimit = 400;
 
         private readonly List<ProjectItem> treeRows = new List<ProjectItem>();
         private readonly List<ProjectItem> rows = new List<ProjectItem>();
@@ -85,6 +87,9 @@ namespace Orbiters.Mixer.Editor
             RebuildNow();
         }
 
+        /// <summary>Folds or unfolds a folder of the tree, as its arrow does (tests).</summary>
+        internal void SetTreeOpen(string path, bool open) => ToggleTree(path, open, false);
+
         private VisualElement MakeTreeRow()
         {
             var row = MixerUi.Box("mxp-trow");
@@ -103,6 +108,7 @@ namespace Orbiters.Mixer.Editor
             glyph.AddToClassList("mxp-trow__glyph");
             row.Add(glyph);
             row.Add(MixerUi.Text("", "mxp-trow__name"));
+            row.Add(MakeJumps(row));
             row.RegisterCallback<PointerDownEvent>(evt => OnTreePointerDown(row, evt));
             return row;
         }
@@ -113,7 +119,8 @@ namespace Orbiters.Mixer.Editor
             if (item == null) return;
             bool recent = item.Path == RecentPath, favourites = item.Path == FavouritesPath;
             var favourite = FavouriteOf(item);
-            element.Q<MixerIndent>(className: "mxp-trow__indent").Set(item.Depth * 12f, item.Depth, 12f, 8f);
+            float indent = item.Depth * 12f;
+            element.Q<MixerIndent>(className: "mxp-trow__indent").Set(indent, item.Depth, 12f, 8f);
             var chevron = element.Q(className: "mxp-trow__chevron");
             chevron.style.visibility = item.HasChildren ? Visibility.Visible : Visibility.Hidden;
             chevron.EnableInClassList("mxp-trow__chevron--open", item.Expanded);
@@ -136,6 +143,7 @@ namespace Orbiters.Mixer.Editor
                 : favourites ? "Folders, assets and searches kept at hand: right-click one, drag assets here, or the star in the search field"
                 : favourite != null ? (favourite.IsSearch ? "Search: " + favourite.query + (favourite.regex ? " (regular expression)" : "") : favourite.AssetPath)
                 : item.Depth == 1 && packageNames.ContainsKey(item.Path) ? item.Path : string.Empty;
+            BindMatches(element, item, true, indent);
         }
 
         private void OnTreePointerDown(VisualElement element, PointerDownEvent evt)
@@ -167,10 +175,14 @@ namespace Orbiters.Mixer.Editor
             InsertPending();
             rowIndex.Clear();
             for (int i = 0; i < rows.Count; i++) if (!rows[i].IsHeading) rowIndex[rows[i].Path] = i;
+            bool hadMatches = shown != null;
+            UpdateShown();
             // What lit up and is no longer shown (another folder, another search) is not what Delete or Copy act on.
             picked.RemoveWhere(p => !rowIndex.ContainsKey(p));
             content.SetItemCount(rows.Count, keepAtEnd: false);
             content.RefreshRows();
+            // The tree's chips leave out what the right pane now lists.
+            if (shown != null || hadMatches) tree.RefreshRows();
             if (GridMode) LayOutGrid();
             searchOptions?.ShowState();
             bool empty = rows.Count == 0;
@@ -231,10 +243,15 @@ namespace Orbiters.Mixer.Editor
         private void BuildSearchRows()
         {
             var pattern = searchOptions != null ? searchOptions.For(search) : new SearchPattern(search, false, false);
+            // What a previous query kept is no longer what the tree dims by.
+            matches = null;
             if (pattern.Error != null) return;
             string query = pattern.Text;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var names = new List<ProjectItem>();
+            // A filter on: every result, past the lines listed, for the tree to dim the folders holding none.
+            var found = Filtering ? new List<string>() : null;
+            void Found(string path) { if (found != null && !string.IsNullOrEmpty(path) && FolderMatches.IsKept(path, kinds)) found.Add(path); }
             void Add(string path)
             {
                 if (string.IsNullOrEmpty(path) || names.Count >= NameLimit || !seen.Add(path)) return;
@@ -243,14 +260,16 @@ namespace Orbiters.Mixer.Editor
                 names.Add(item);
             }
             // The words of the query (Unity's "t:" and "l:" filters left out): matched with the case, searched in contents.
-            var words = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Where(w => w.IndexOf(':') < 0).ToList();
+            var parts = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            var words = parts.Where(w => w.IndexOf(':') < 0).ToList();
+            var filters = pattern.IsRegex ? new List<string>() : parts.Where(w => w.IndexOf(':') >= 0).ToList();
             if (pattern.IsRegex)
             {
                 foreach (string path in AssetDatabase.GetAllAssetPaths())
                 {
-                    if (names.Count >= NameLimit) break;
+                    if (names.Count >= NameLimit && found == null) break;
                     if (!InScope(path)) continue;
-                    if (pattern.Matches(System.IO.Path.GetFileName(path))) Add(path);
+                    if (pattern.Matches(System.IO.Path.GetFileName(path))) { Add(path); Found(path); }
                 }
             }
             else
@@ -265,6 +284,7 @@ namespace Orbiters.Mixer.Editor
                     // Unity's search ignores the case: Match case keeps the names holding each word as typed.
                     if (pattern.MatchCase && !words.All(w => System.IO.Path.GetFileName(path).IndexOf(w, StringComparison.Ordinal) >= 0)) continue;
                     Add(path);
+                    Found(path);
                 }
             }
             ProjectFiles.Sort(names, sort);
@@ -272,9 +292,21 @@ namespace Orbiters.Mixer.Editor
             var inside = new List<ProjectItem>();
             if (pattern.IsRegex || contents.Text.Length >= 2)
             {
-                foreach (var hit in AssetContentIndex.Search(contents, InScope, InsideLimit))
+                // The query's filters (l:, t:) hold for what assets hold inside too: only the assets they keep.
+                HashSet<string> filtered = null;
+                if (filters.Count > 0)
                 {
-                    if (seen.Contains(hit.Path)) continue;
+                    filtered = new HashSet<string>(StringComparer.Ordinal);
+                    var roots = ScopeRoots();
+                    try { foreach (string guid in roots == null ? AssetDatabase.FindAssets(string.Join(" ", filters)) : roots.Length == 0 ? Array.Empty<string>() : AssetDatabase.FindAssets(string.Join(" ", filters), roots)) filtered.Add(AssetDatabase.GUIDToAssetPath(guid)); }
+                    catch (Exception) { }
+                }
+                // A filter on: every hit, past the lines listed, for the tree.
+                foreach (var hit in AssetContentIndex.Search(contents, InScope, found != null ? int.MaxValue : InsideLimit))
+                {
+                    if (filtered != null && !filtered.Contains(hit.Path)) continue;
+                    Found(hit.Path);
+                    if (seen.Contains(hit.Path) || inside.Count >= InsideLimit) continue;
                     var item = ProjectFiles.Item(hit.Path);
                     if (!ProjectFiles.Keeps(kinds, item)) continue;
                     item.MatchLabel = hit.Label;
@@ -283,6 +315,7 @@ namespace Orbiters.Mixer.Editor
                 }
                 ProjectFiles.Sort(inside, sort);
             }
+            matches = found != null ? new FolderMatches(found) : null;
             if (names.Count > 0)
             {
                 rows.Add(Heading("Names · " + names.Count + (names.Count >= NameLimit ? "+" : "")));
@@ -333,6 +366,7 @@ namespace Orbiters.Mixer.Editor
             MixerUi.Show(rename, false);
             line.Add(rename);
             line.Add(MixerUi.Spacer());
+            line.Add(MakeJumps(row));
             var date = MixerUi.Text("", "mxp-row__date");
             date.pickingMode = PickingMode.Position;
             line.Add(date);
@@ -385,11 +419,13 @@ namespace Orbiters.Mixer.Editor
                 element.RemoveFromClassList("mxp-row--picked");
                 element.RemoveFromClassList("mxp-row--cursor");
                 element.RemoveFromClassList("mxp-row--drop");
+                BindMatches(element, item, false, 0f);
                 return;
             }
             bool tall = ContentSpan(index) > 1;
             element.EnableInClassList("mxp-row--tall", tall);
-            element.Q<MixerIndent>(className: "mxp-row__indent").Set(item.Depth * 14f, item.Depth, 14f, 9f);
+            float indent = item.Depth * 14f;
+            element.Q<MixerIndent>(className: "mxp-row__indent").Set(indent, item.Depth, 14f, 9f);
             chevron.style.visibility = (item.IsFolder && item.HasChildren) || item.HasSubAssets ? Visibility.Visible : Visibility.Hidden;
             chevron.EnableInClassList("mxp-row__chevron--open", item.Expanded);
             icon.image = IconOf(item);
@@ -428,6 +464,7 @@ namespace Orbiters.Mixer.Editor
                 rename.SetValueWithoutNotify(item.Name);
                 rename.schedule.Execute(() => { rename.Q(TextField.textInputUssName)?.Focus(); rename.SelectAll(); }).StartingIn(10);
             }
+            BindMatches(element, item, false, indent);
         }
 
         private string DateText(ProjectItem item)

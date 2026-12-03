@@ -6,6 +6,18 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.2 — 2026-12-03
+
+- **Project: a filter shows where the matches are.** With a type or label filter on, a folder holding no match anywhere
+  inside is greyed, in the folder tree and in the list, and a folder whose matches are not listed yet carries chips at
+  the right of its row: one per asset for up to three matches (a click opens the folders down to it and selects it), a
+  count such as "9 scenes" beyond (a click opens every folder on the way, up to 250 folders at once). Chips give way to
+  the folder's name when the row is narrow. While searching, chips show only for results the list leaves out.
+- Project: a label with text in the search (l:review Walk) no longer counts what an asset holds inside when the asset
+  lacks the label; a folder named like a file (Walk.anim) is no match; an invalid regular expression clears the
+  previous search's results.
+- The Hierarchy's bone buttons and the Project's chips share one style.
+
 ## 0.3.1 — 2026-12-03
 
 - **Hierarchy: a scene dropped on it opens beside the others**, where it was dropped among the scenes, as Unity's

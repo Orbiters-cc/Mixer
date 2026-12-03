@@ -60,6 +60,7 @@ namespace Orbiters.Mixer.Editor
         /// <summary>The folder the right pane shows (what the create buttons create in).</summary>
         internal string Folder => folder;
 
+
         private void OnEnable()
         {
             titleContent = new GUIContent("Project", MixerLogo.TabIcon(), "Mixer Project");
@@ -319,7 +320,9 @@ namespace Orbiters.Mixer.Editor
             if (!built) return;
             dirty = false;
             lastRebuild = EditorApplication.timeSinceStartup;
-            if (treeDirty) RebuildTree(); else tree.RefreshRows();
+            UpdateMatches();
+            // A filter on: the tree is bound once the right pane is made (its chips leave out what that lists).
+            if (treeDirty) RebuildTree(); else if (matches == null && shown == null) tree.RefreshRows();
             RebuildContent();
             RebuildPathBar();
             UpdateFooter();

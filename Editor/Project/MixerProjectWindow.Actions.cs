@@ -38,6 +38,10 @@ namespace Orbiters.Mixer.Editor
         /// <summary>The paths lit up (tests).</summary>
         internal IReadOnlyCollection<string> Picked => picked;
 
+        /// <summary>Gives Unity's selection the files lit up here, by instance id. Tests replace it (Unity's selection is
+        /// the user's: other windows and tools follow it).</summary>
+        [NonSerialized] internal Action<int[]> PublishSelection = ids => Selection.instanceIDs = ids;
+
         // ---- Selection ----------------------------------------------------------------------------------------------
 
         private bool IsOurSelection()
@@ -95,7 +99,7 @@ namespace Orbiters.Mixer.Editor
             }
             if (ids.Count == 0) return;
             pushed = new HashSet<int>(ids);
-            Selection.instanceIDs = ids.ToArray();
+            PublishSelection(ids.ToArray());
         }
 
         private void OnRowPointerDown(VisualElement element, PointerDownEvent evt) => OnItemPointerDown(content.ItemOf(element), evt);

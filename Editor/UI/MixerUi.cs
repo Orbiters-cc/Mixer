@@ -156,8 +156,24 @@ namespace Orbiters.Mixer.Editor
         internal static VisualElement Spacer()
         {
             var spacer = new VisualElement { pickingMode = PickingMode.Ignore };
+            spacer.AddToClassList("mx-spacer");
             spacer.style.flexGrow = 1;
             return spacer;
+        }
+
+        /// <summary>
+        /// A small chip at the right of a row that jumps somewhere (the armature's bone buttons in the Hierarchy, the folders
+        /// holding what the Project's filter keeps): pressed at once, as <see cref="Press"/>.
+        /// </summary>
+        internal static Button MiniChip(string text, string tooltip, Action action, string extraClass = null)
+        {
+            var chip = new Button { text = text, tooltip = tooltip };
+            chip.AddToClassList("mx-minichip");
+            if (!string.IsNullOrEmpty(extraClass)) foreach (var c in extraClass.Split(' ')) chip.AddToClassList(c);
+            Press(chip, action);
+            // The row under it takes no press (no selection, no drag start).
+            chip.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation(), TrickleDown.TrickleDown);
+            return chip;
         }
 
         /// <summary>A card with a small uppercase title.</summary>

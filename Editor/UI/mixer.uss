@@ -162,6 +162,12 @@
 
 /* ---- Chips --------------------------------------------------------------------------------------- */
 
+/* Mini chips at the right of a row that jump somewhere: the armature's bones in the Hierarchy, the folders holding what
+   the Project's filter keeps. */
+.mx-minichip { height: 16px; min-height: 16px; margin: 0 3px 0 0; padding: 0 7px; border-width: 0; border-radius: 8px; background-color: rgba(255, 255, 255, 0.06); background-image: none; font-size: 9px; -unity-font-style: bold; color: #c8c8c8; scale: 1 1; transition-property: background-color, scale; transition-duration: 0.12s, 0.16s; transition-timing-function: ease-out, ease-out-back; }
+.mx-minichip:hover { background-color: rgba(255, 255, 255, 0.12); color: #ffffff; }
+.mx-minichip.mx-pressed { scale: 0.92 0.92; background-color: var(--mixer-accent-a22); color: var(--mixer-accent-text); }
+.mx-minichip:disabled { opacity: 0.35; }
 .mx-chips { flex-direction: row; flex-wrap: wrap; margin: 6px 0 2px 0; }
 .mx-chip { flex-direction: row; align-items: center; height: 24px; margin: 0 6px 6px 0; padding: 0 9px; border-radius: 12px; background-color: #34353b; }
 .mx-chip__text { margin: 0; padding: 0; color: #d6d6d6; font-size: 11px; -unity-font-style: bold; }
