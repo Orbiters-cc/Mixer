@@ -6,6 +6,26 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.1 — 2026-12-03
+
+- **Hierarchy: a scene dropped on it opens beside the others**, where it was dropped among the scenes, as Unity's
+  Hierarchy does (Alt: without loading; refused in Play mode and Prefab Mode; a scene already open is shown, not opened
+  twice). For assets whose creator says "drag this scene into the Hierarchy".
+- **Hierarchy: deep branches no longer push everything to the right.** A level's indent stays 14 points while it fits,
+  then narrows (down to 4) so the deepest listed row keeps about 120 points for its name and its indent stays under
+  40 % of the window's width. Guide lines fade when the step gets small.
+- **Hierarchy: holding a drag at the top or bottom edge scrolls the list**, faster toward the edge, for rows and for
+  what comes from the Project window.
+- **Hierarchy: an armature shows the armature icon only.** Neither the armature nor a bone or helper inside it takes
+  the picture of what sits under it; the accessory's own row shows it.
+- **Hierarchy: the armature's bone buttons take drops.** Dropping rows, prefabs or models on Head, a hand or a foot
+  puts them under that bone, as a drop on the bone's row does (one Undo, same refusals).
+- **Shape keys: the weight is a field.** Click the digits and type a value (Enter or clicking away applies, Escape
+  cancels; one comma or point as the decimal separator; sums such as 50+10; beyond 0 to 100 as Unity allows).
+- Shape keys: each slider sits on its row's centre (it hung 7 pixels low), and the vertex groups' paint button no
+  longer overlaps its neighbours. An Undo back to the last shown weight now updates the slider.
+- Tests: `MixerHierarchyDropTests`, `MixerUiReviewTests`.
+
 ## 0.2.8 — 2026-11-05
 
 - **The capture simulator's rig matches N4N0's rig frames that fill the frame**: it makes the same 640 x 420 cameras as Orbiters Toolkit 0.4.19 (Orbiters contracts' `Docs/rig-frames.md`).

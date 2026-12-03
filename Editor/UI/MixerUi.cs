@@ -255,10 +255,13 @@ namespace Orbiters.Mixer.Editor
             if (levels <= 0 || float.IsNaN(height) || height <= 0f) return;
             var painter = context.painter2D;
             painter.strokeColor = UnityEditor.EditorGUIUtility.isProSkin ? DarkSkin : LightSkin;
+            // Guides closer than 6 points would read as a grey band: fainter, so each still shows on its own.
+            if (step < 6f) painter.strokeColor = new Color(painter.strokeColor.r, painter.strokeColor.g, painter.strokeColor.b, painter.strokeColor.a * 0.5f);
             painter.lineWidth = 1f;
             for (int i = 0; i < levels; i++)
             {
-                float x = Mathf.Round(offset + i * step) + 0.5f;
+                // Each level rounded as the rows round their indent (a step of a fraction of a point keeps them aligned).
+                float x = Mathf.Round(i * step) + Mathf.Round(offset) + 0.5f;
                 painter.BeginPath();
                 painter.MoveTo(new Vector2(x, 0f));
                 painter.LineTo(new Vector2(x, height));

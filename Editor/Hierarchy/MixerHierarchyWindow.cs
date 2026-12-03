@@ -28,6 +28,10 @@ namespace Orbiters.Mixer.Editor
         private const string DotsPref = "Orbiters.Mixer.Hierarchy.ShowBlenderDots";
         private const float RowHeight = 24f, CompactRowHeight = 20f;
         private const int PersistedLimit = 2000;
+        // The step each level of the tree is indented by: 14 points, narrower when the deepest open branch would take more
+        // than IndentShare of the window's width or leave its name less than NameRoom points beside a row's own parts
+        // (RowParts: fold arrow, active box, picture, the switches), down to MinIndentStep (guides fainter under 6).
+        internal const float IndentStep = 14f, MinIndentStep = 4f, IndentShare = 0.4f, NameRoom = 120f, RowParts = 133f;
 
         [SerializeField] private string search = string.Empty;
         [SerializeField] private bool filterMeshes, filterSkinned, filterLights, filterCameras, filterPrefabs, filterMissing, filterInactive;
@@ -60,6 +64,9 @@ namespace Orbiters.Mixer.Editor
         private const string CutKey = "Orbiters.Mixer.Hierarchy.Cut";
         private double lastRebuild, lastPersist;
         private int persistedVersion = -1;
+        // The indent step the rows are bound with, and the deepest level of the rows listed (folds and filters change it).
+        [NonSerialized] private float indentStep = IndentStep;
+        [NonSerialized] private int deepestLevel;
 
         // Read per row: kept here, read from EditorPrefs once per script session and written through.
         private static bool? compact, showComponents, showDots;
@@ -139,6 +146,7 @@ namespace Orbiters.Mixer.Editor
             BoneSubSelection.Changed -= OnSubSelectionChanged;
             AnimationPathWatch.Changed -= OnAnimationPaths;
             UnhookUnity();
+            DisposeEdgeScroll();
             PersistExpanded(force: true);
             ReleasePictures();
         }
@@ -274,6 +282,12 @@ namespace Orbiters.Mixer.Editor
             list.Viewport.RegisterCallback<DragPerformEvent>(OnDragPerform);
             list.Viewport.RegisterCallback<DragLeaveEvent>(_ => MixerUi.Show(dragLine, false));
             list.Viewport.RegisterCallback<DragExitedEvent>(_ => { MixerUi.Show(dragLine, false); EndDrag(); });
+            // A drag resting at the list's top or bottom scrolls it (rows dragged here, assets from the Project), seen on its
+            // way to whatever row, button or field is under the pointer; it stops when the drag leaves the window or ends.
+            root.RegisterCallback<DragUpdatedEvent>(TrackEdgeDrag, TrickleDown.TrickleDown);
+            root.RegisterCallback<DragLeaveEvent>(evt => { if (evt.target == root) StopEdgeScroll(); }, TrickleDown.TrickleDown);
+            root.RegisterCallback<DragExitedEvent>(_ => StopEdgeScroll(), TrickleDown.TrickleDown);
+            root.RegisterCallback<DragPerformEvent>(_ => StopEdgeScroll(), TrickleDown.TrickleDown);
             root.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
             root.RegisterCallback<ValidateCommandEvent>(OnValidateCommand);
             root.RegisterCallback<ExecuteCommandEvent>(OnCommand);
@@ -394,6 +408,11 @@ namespace Orbiters.Mixer.Editor
             if (changed) model.RefreshAfterChange(filter); else model.Refresh(filter);
             changed = false;
             if (verify) Verify();
+            int deepest = 0;
+            foreach (var row in model.Rows) if (row.Depth - 1 > deepest) deepest = row.Depth - 1;
+            deepestLevel = deepest;
+            // Before the spans: an armature row's height depends on its indent.
+            UpdateIndentStep();
             bindGeneration++;
             rebind = false;
             list.SetItemCount(model.Count, keepAtEnd: false);
@@ -626,7 +645,7 @@ namespace Orbiters.Mixer.Editor
             var pick = view.Pick;
             var eye = view.Eye;
             // A guide under the fold arrow of each object above (the scene's own arrow excepted).
-            indent.Set(Mathf.Max(0, row.Depth - 1) * 14f + (row.IsScene ? 0f : 4f), row.IsScene ? 0 : Mathf.Max(0, row.Depth - 1), 14f, 13f);
+            indent.Set(IndentOf(row.Depth) + (row.IsScene ? 0f : 4f), row.IsScene ? 0 : Mathf.Max(0, row.Depth - 1), indentStep, 13f);
             chevron.style.visibility = row.HasChildren ? Visibility.Visible : Visibility.Hidden;
             chevron.EnableInClassList("mxh-row__chevron--open", row.Expanded);
             element.EnableInClassList("mxh-row--scene", row.IsScene);
@@ -701,6 +720,39 @@ namespace Orbiters.Mixer.Editor
                 rename.SetValueWithoutNotify(row.Name);
                 rename.schedule.Execute(() => { rename.Q(TextField.textInputUssName)?.Focus(); rename.SelectAll(); }).StartingIn(10);
             }
+        }
+
+        // ---- Indent -------------------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// The step per level for a list <paramref name="width"/> points wide whose deepest row is <paramref name="levels"/>
+        /// levels in: <see cref="IndentStep"/> while those levels take at most <see cref="IndentShare"/> of the width and
+        /// leave that row <see cref="NameRoom"/> points for its name, else the step that does both, in half points, never
+        /// under <see cref="MinIndentStep"/>.
+        /// </summary>
+        internal static float StepFor(float width, int levels)
+        {
+            if (levels <= 0 || float.IsNaN(width) || width <= 0f) return IndentStep;
+            float share = width * IndentShare / levels;
+            float name = (width - RowParts - NameRoom) / levels;
+            float step = Mathf.Floor(Mathf.Min(share, name) * 2f) / 2f;
+            return Mathf.Clamp(step, MinIndentStep, IndentStep);
+        }
+
+        /// <summary>Where a row at <paramref name="depth"/> starts (whole points, so its text stays sharp).</summary>
+        private float IndentOf(int depth) => Mathf.Round(Mathf.Max(0, depth - 1) * indentStep);
+
+        /// <summary>The step the rows are bound with (tests).</summary>
+        internal float CurrentIndentStep => indentStep;
+
+        // The step for the list's width (its scroll bar included, so the bar coming and going changes nothing) and the
+        // deepest row listed (not only those on screen: scrolling keeps the step). True when it changed.
+        private bool UpdateIndentStep()
+        {
+            float step = StepFor(list != null ? list.layout.width : float.NaN, deepestLevel);
+            if (Mathf.Approximately(step, indentStep)) return false;
+            indentStep = step;
+            return true;
         }
 
         private static void HideBadges(RowView view)

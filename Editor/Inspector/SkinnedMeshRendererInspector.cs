@@ -153,7 +153,7 @@ namespace Orbiters.Mixer.Editor
         {
             public VisualElement Row;
             public Slider Slider;
-            public Label Value;
+            public TextField Value;
             public int Index;
             public float Shown = float.NaN;
             public bool Editing;
@@ -195,7 +195,7 @@ namespace Orbiters.Mixer.Editor
                         int index = mesh != null ? mesh.GetBlendShapeIndex(name) : -1;
                         var row = ShapeRow(name, index, name == layer);
                         shapesList.Add(row);
-                        shapeRows.Add(new ShapeRowParts { Row = row, Index = index, Slider = row.Q<Slider>(className: "mx-shape__slider"), Value = row.Q<Label>(className: "mx-shape__value") });
+                        shapeRows.Add(new ShapeRowParts { Row = row, Index = index, Slider = row.Q<Slider>(className: "mx-shape__slider"), Value = row.Q<TextField>(className: "mx-shape__value") });
                         listed++;
                     }
                     if (names.Count > 0 && listed == 0) shapesList.Add(MixerUi.Text("Nothing matches.", "mx-caption"));
@@ -213,7 +213,8 @@ namespace Orbiters.Mixer.Editor
                 bool editing = (string)parts.Row.name == layer;
                 if (!editing && (index < 0 || mesh == null || index >= mesh.blendShapeCount)) continue;
                 float weight = editing ? session.Document.LayerWeight * 100f : renderer.GetBlendShapeWeight(index);
-                if (weight == parts.Shown && editing == parts.Editing) continue;
+                // The slider and digits moved since (dragged, typed) count too: an Undo back to the weight last shown restores them.
+                if (weight == parts.Shown && editing == parts.Editing && (parts.Slider == null || Math.Abs(parts.Slider.value - weight) <= 0.001f)) continue;
                 parts.Shown = weight;
                 parts.Editing = editing;
                 if (parts.Slider != null)
@@ -222,7 +223,8 @@ namespace Orbiters.Mixer.Editor
                     if (Math.Abs(parts.Slider.value - weight) > 0.001f) parts.Slider.SetValueWithoutNotify(weight);
                     parts.Slider.tooltip = SliderTip(index, editing);
                 }
-                if (parts.Value != null) parts.Value.text = weight.ToString("0");
+                // Never under the user's typing: a field being edited keeps its text until Enter, Escape or focus loss.
+                if (parts.Value != null && !Typing(parts.Value)) parts.Value.SetValueWithoutNotify(WeightText(weight));
             }
             bool edits = session != null && session.Alive && session.Document.Changed;
             var shown = session != null ? DisplayStyle.Flex : DisplayStyle.None;
@@ -256,9 +258,13 @@ namespace Orbiters.Mixer.Editor
             slider.SetValueWithoutNotify(shown);
             slider.AddToClassList("mx-shape__slider");
             slider.tooltip = SliderTip(index, editing);
+            // The weight in digits, typed into directly (Enter or leaving the field applies it, through the slider: the same
+            // Undo and session handling; Escape puts the shown weight back). It follows the slider live.
+            var value = new TextField { value = editing || index >= 0 ? WeightText(shown) : "new", isDelayed = true };
+            value.AddToClassList("mx-shape__value");
+            value.tooltip = "The weight: click to type one (Enter applies, Escape cancels)";
             slider.RegisterValueChangedCallback(evt =>
             {
-                var value = row.Q<Label>(className: "mx-shape__value");
                 var target = MixerSession.TargetOf(Renderer);
                 // The edited shape, or one only Mixer has (not on the working mesh, so the renderer cannot weigh it): shown
                 // at the weight through the working vertices, the latter becoming the edited shape.
@@ -271,16 +277,36 @@ namespace Orbiters.Mixer.Editor
                         activeShape = name;
                     }
                     MixerSession.SetLayerWeight(target, evt.newValue / 100f);
-                    value.text = evt.newValue.ToString("0");
+                    if (!Typing(value)) value.SetValueWithoutNotify(WeightText(evt.newValue));
                     return;
                 }
                 if (index < 0) return;
                 Undo.RecordObject(Renderer, "Shape key " + name);
                 Renderer.SetBlendShapeWeight(index, evt.newValue);
-                value.text = evt.newValue.ToString("0");
+                if (!Typing(value)) value.SetValueWithoutNotify(WeightText(evt.newValue));
             });
             row.Add(slider);
-            row.Add(MixerUi.Text(editing || index >= 0 ? shown.ToString("0") : "new", "mx-shape__value"));
+            // Any weight Unity takes (past 0..100 too, as its own inspector's field): the slider widens to show it. A
+            // field left unchanged or holding no number applies nothing.
+            void Apply(string text)
+            {
+                if (!TryWeight(text, out float typed)) { value.SetValueWithoutNotify(WeightText(slider.value)); return; }
+                if (Math.Abs(typed - slider.value) < 0.0001f) { value.SetValueWithoutNotify(WeightText(typed)); return; }
+                FitRange(slider, typed);
+                slider.value = typed;
+                value.SetValueWithoutNotify(WeightText(slider.value));
+            }
+            value.RegisterValueChangedCallback(evt => Apply(evt.newValue));
+            value.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode != KeyCode.Escape) return;
+                value.SetValueWithoutNotify(WeightText(slider.value));
+                value.Blur();
+                evt.StopPropagation();
+            }, TrickleDown.TrickleDown);
+            // A click selects the digits, ready to be typed over.
+            value.RegisterCallback<FocusInEvent>(_ => value.schedule.Execute(() => value.SelectAll()));
+            row.Add(value);
             var uses = MixerUi.Icon(IconGlyph.Target, "Where it is used: animations, animator controllers, MCB's corrective shapes, VRCFury's BlendShape Links", () => ToggleUses(name), "mx-shape__target");
             uses.EnableInClassList("mx-shape__target--on", name == usesShape);
             row.Add(uses);
@@ -290,14 +316,14 @@ namespace Orbiters.Mixer.Editor
             row.Add(MixerUi.Icon(IconGlyph.Trash, "Delete", () => WithSession(t => { MixerSession.DeleteShape(t, name); if (activeShape == name) activeShape = null; }, "delete " + name)));
             row.RegisterCallback<PointerDownEvent>(evt =>
             {
-                if (evt.button != 0 || evt.target is Button || evt.target is Slider || rename.resolvedStyle.display == DisplayStyle.Flex) return;
+                if (evt.button != 0 || evt.target is Button || evt.target is Slider || InField(evt.target, value) || rename.resolvedStyle.display == DisplayStyle.Flex) return;
                 activeShape = name;
                 foreach (var other in shapesList.Children()) other.EnableInClassList("mx-shape--on", other.name == activeShape);
             });
             bool renaming = false;
             row.RegisterCallback<ClickEvent>(evt =>
             {
-                if (evt.clickCount != 2 || evt.target is Button || evt.target is Slider) return;
+                if (evt.clickCount != 2 || evt.target is Button || evt.target is Slider || InField(evt.target, value)) return;
                 renaming = true;
                 MixerUi.Show(label, false);
                 MixerUi.Show(rename, true);
@@ -322,6 +348,33 @@ namespace Orbiters.Mixer.Editor
                 else if (evt.keyCode == KeyCode.Escape) { Commit(false); evt.StopPropagation(); }
             }, TrickleDown.TrickleDown);
             return row;
+        }
+
+        // Whether an event's target is the weight field or inside it (its text input).
+        private static bool InField(IEventHandler target, VisualElement field) => target is VisualElement element && (element == field || field.Contains(element));
+
+        // The field has the keyboard: the user is typing, its text is theirs until they apply or cancel it.
+        private static bool Typing(TextField field) => field.focusController != null && field.focusController.focusedElement is VisualElement focused && (focused == field || field.Contains(focused));
+
+        // Whole weights as whole numbers (the slider's usual), others to a tenth: as narrow as the digits were.
+        private static string WeightText(float weight) =>
+            Math.Abs(weight - Mathf.Round(weight)) < 0.05f ? Mathf.Round(weight).ToString("0", System.Globalization.CultureInfo.InvariantCulture) : weight.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// A typed weight: a number or a sum Unity's number fields take ("50+10", "100/3"). Its one comma or one point is
+        /// the decimal separator ("12,5" and "12.5" are both 12.5, "1,000" is 1); text holding both, or several of either
+        /// ("1.000,5", "1,000,000"), is refused rather than guessed: nothing is applied.
+        /// </summary>
+        internal static bool TryWeight(string text, out float weight)
+        {
+            weight = 0f;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            text = text.Trim();
+            int separators = text.Count(c => c == ',' || c == '.');
+            if (separators > 1) return false;
+            text = text.Replace(',', '.');
+            if (!float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out weight) && !ExpressionEvaluator.Evaluate(text, out weight)) return false;
+            return !float.IsNaN(weight) && !float.IsInfinity(weight);
         }
 
         private static string SliderTip(int index, bool editing) =>
@@ -488,7 +541,8 @@ namespace Orbiters.Mixer.Editor
             catch (Exception) { return null; }
         }
 
-        // Blendshape weights may go past 0..100 (Unity does not clamp them): the slider widens instead of clamping.
+        // Blendshape weights may go past 0..100 (Unity does not clamp them): the slider widens instead of clamping (to show a
+        // weight set elsewhere or typed in its field).
         private static void FitRange(Slider slider, float weight)
         {
             float low = Mathf.Min(0f, weight), high = Mathf.Max(100f, weight);

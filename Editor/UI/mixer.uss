@@ -294,12 +294,21 @@
 .mx-shape__name { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin: 0; padding: 0; font-size: 12px; color: #d6d6d6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-shape__rename { flex-grow: 1; margin: 0 6px 0 0; }
 .mx-shape__rename .unity-base-text-field__input { min-height: 20px; padding-left: 6px; border-radius: 6px; background-color: #1b1b1f; border-color: var(--mixer-accent-a50); color: #eaeaea; font-size: 12px; }
-.mx-shape__slider { width: 110px; margin: 0 6px; flex-shrink: 0; }
-/* Track and knob placed on their own in the 13 px slider, both centred 7 px down (in the flow, the knob came 1.5 px high). */
+.mx-shape__slider { width: 110px; height: 14px; min-height: 14px; margin: 0 6px; flex-shrink: 0; }
+/* The slider's own parts at its height: left at 0 (Unity gave them none), the track and knob hung 7 px under the row's centre. */
+.mx-shape__slider .unity-base-slider__input, .mx-shape__slider .unity-base-slider__drag-container { height: 14px; min-height: 14px; margin: 0; padding: 0; }
+/* Track and knob placed on their own in the 14 px slider, both centred 7 px down (in the flow, the knob came 1.5 px high). */
 .mx-shape__slider .unity-base-slider__tracker { position: absolute; left: 0; right: 0; top: 5px; height: 4px; margin: 0; border-radius: 2px; background-color: #3a3a3f; }
 .mx-shape__slider .unity-base-slider__dragger { position: absolute; top: 2px; width: 10px; height: 10px; margin: 0; border-radius: 5px; background-color: var(--mixer-accent-text); border-width: 0; }
 .mx-shape__slider .unity-base-slider__dragger-border { display: none; }
-.mx-shape__value { width: 32px; flex-shrink: 0; margin: 0; padding: 0; font-size: 11px; color: #9a9a9a; -unity-text-align: middle-right; }
+/* The weight, typed into: flat digits at rest as before, a faint plate under the pointer, a field frame while typing. */
+.mx-shape__value { width: 34px; flex-shrink: 0; margin: 0; padding: 0; --unity-selection-color: var(--mixer-accent-a50); }
+.mx-shape__value .unity-base-text-field__input { height: 18px; min-height: 18px; margin: 0; padding: 0 2px 0 2px; border-width: 1px; border-radius: 5px; border-color: rgba(0, 0, 0, 0); background-color: rgba(0, 0, 0, 0); font-size: 11px; color: #9a9a9a; -unity-text-align: middle-right; transition-property: background-color, border-color; transition-duration: 0.1s; }
+.mx-shape__value .unity-text-element { -unity-text-align: middle-right; }
+.mx-shape__value:hover .unity-base-text-field__input { background-color: rgba(255, 255, 255, 0.05); color: #d6d6d6; }
+.mx-shape__value:focus .unity-base-text-field__input, .mx-shape__value .unity-base-text-field__input:focus { background-color: #1b1b1f; border-color: var(--mixer-accent-a50); color: #eaeaea; }
+.mx-skin-light .mx-shape__value .unity-base-text-field__input { color: #505050; }
+.mx-skin-light .mx-shape__value:focus .unity-base-text-field__input, .mx-skin-light .mx-shape__value .unity-base-text-field__input:focus { background-color: #ffffff; color: #1c1c1c; }
 .mx-shape .mx-icon-button { width: 22px; min-width: 22px; height: 20px; margin: 0 0 0 1px; border-radius: 6px; opacity: 0; }
 .mx-shape:hover .mx-icon-button, .mx-shape--on .mx-icon-button { opacity: 1; }
 .mx-shape .mx-shape__target--on { opacity: 1; background-color: var(--mixer-accent-a14); }
@@ -331,6 +340,8 @@
 .mx-group__name { flex-grow: 1; margin: 0; padding: 0; font-size: 12px; color: #d6d6d6; }
 .mx-group__count { margin: 0 8px; font-size: 10px; color: #7c7c7c; }
 .mx-group__kind { margin: 0 6px; padding: 0 6px; font-size: 10px; color: #8d8d8d; border-radius: 6px; background-color: rgba(255, 255, 255, 0.05); }
+/* The paint button at the row's height (a full 28 px button overhung the 22 px row: its hover plate covered the neighbours). */
+.mx-group .mx-group__paint { width: 22px; min-width: 22px; height: 20px; margin: 0; border-radius: 6px; }
 .mx-inspector__search { margin: 4px 0 6px 0; }
 .mx-inspector__scroll { max-height: 264px; }
 .mx-inspector__scroll .unity-scroll-view__content-container { padding: 0; }

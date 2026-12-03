@@ -325,8 +325,78 @@ namespace Orbiters.Mixer.Editor
                 anchorId = t.gameObject.GetInstanceID();
             });
             button.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation(), TrickleDown.TrickleDown);
+            // Rows dragged here, prefabs and models from the Project: dropped on the button, they go under that bone.
+            button.RegisterCallback<DragEnterEvent>(_ => DragOverBone(button, row, bone));
+            button.RegisterCallback<DragUpdatedEvent>(evt => { if (DragOverBone(button, row, bone)) evt.StopPropagation(); });
+            button.RegisterCallback<DragLeaveEvent>(_ => button.RemoveFromClassList("mxh-bone--drop"));
+            button.RegisterCallback<DragExitedEvent>(_ => button.RemoveFromClassList("mxh-bone--drop"));
+            button.RegisterCallback<DragPerformEvent>(evt => { if (DropOnBone(button, row, bone)) evt.StopPropagation(); });
             button.userData = bone;
             parent.Add(button);
+        }
+
+        private Transform BoneOf(VisualElement row, System.Func<QuickBones, Transform> bone)
+        {
+            var bones = RowOf(row)?.Bones;
+            var t = bones != null ? bone(bones) : null;
+            return t != null && t.gameObject.scene.IsValid() ? t : null;
+        }
+
+        // A drag over a bone's button: lit at once when what is dragged can go under that bone, refused (Unity's cursor)
+        // for what could not go under that bone's own row either. False when the button takes no part (a scene, files from
+        // outside Unity): the row below answers.
+        private bool DragOverBone(Button button, VisualElement row, System.Func<QuickBones, Transform> bone)
+        {
+            var t = BoneOf(row, bone);
+            var moving = DraggedSceneObjects();
+            var prefabs = DraggedPrefabs();
+            if (t == null || (moving.Count == 0 && prefabs.Count == 0))
+            {
+                button.RemoveFromClassList("mxh-bone--drop");
+                return false;
+            }
+            bool refused = moving.Count > 0 && MoveRefusal(TopMost(moving), t.gameObject) != null;
+            button.EnableInClassList("mxh-bone--drop", !refused);
+            DragAndDrop.visualMode = refused ? DragAndDropVisualMode.Rejected : moving.Count > 0 ? DragAndDropVisualMode.Move : DragAndDropVisualMode.Copy;
+            MixerUi.Show(dragLine, false);
+            dropRow = -1;
+            dropZone = DropZone.None;
+            return true;
+        }
+
+        // Dropped on a bone's button: as on that bone's row (Move, DropPrefabs: the same refusals and Undo), the dropped
+        // objects selected.
+        private bool DropOnBone(Button button, VisualElement row, System.Func<QuickBones, Transform> bone)
+        {
+            button.RemoveFromClassList("mxh-bone--drop");
+            var t = BoneOf(row, bone);
+            var moving = DraggedSceneObjects();
+            var prefabs = DraggedPrefabs();
+            if (t == null || (moving.Count == 0 && prefabs.Count == 0)) return false;
+            DragAndDrop.AcceptDrag();
+            MixerUi.Show(dragLine, false);
+            DropUnderBone(t, moving, prefabs);
+            EndDrag();
+            return true;
+        }
+
+        /// <summary>
+        /// Puts scene objects (moved, keeping where they are in the world, as a drop on a row does) or prefabs and models
+        /// (made under it, at its origin, as a drop on a row does) under <paramref name="bone"/>, and selects them. False
+        /// when the move is refused (its reason shown).
+        /// </summary>
+        internal bool DropUnderBone(Transform bone, List<GameObject> moving, List<GameObject> prefabs)
+        {
+            var target = new HierarchyRow { Object = bone.gameObject, Scene = bone.gameObject.scene, InstanceId = bone.gameObject.GetInstanceID() };
+            if (moving.Count > 0)
+            {
+                var roots = TopMost(moving);
+                if (!Move(moving, target, DropZone.Onto)) return false;
+                Selection.objects = roots.Cast<Object>().ToArray();
+                return true;
+            }
+            DropPrefabs(prefabs, target, DropZone.Onto);
+            return true;
         }
 
         // ---- Binding ---------------------------------------------------------------------------------------------
@@ -456,7 +526,9 @@ namespace Orbiters.Mixer.Editor
             bool isObject = !row.IsScene && row.Object != null;
             MixerUi.Show(active, isObject);
             if (isObject) active.EnableInClassList("mxh-row__active--on", row.Object.activeSelf);
-            string pictureKey = tall && row.HasMeshes && row.Light == null ? ThumbnailKey(row) : null;
+            // An armature keeps its own icon: a picture of what was put on its bones (a hat on the head) would make its row
+            // look like that object.
+            string pictureKey = tall && Pictured(row) ? ThumbnailKey(row) : null;
             // A picture that could not be made (nothing shown below, an error) leaves the row its icon.
             bool picture = pictureKey != null && !ModelThumbnails.HasFailed(pictureKey, transparent: true);
             bool vector = isObject && (row.Bones != null || row.IsBone);
@@ -519,7 +591,7 @@ namespace Orbiters.Mixer.Editor
                 thumbnail.EnableInClassList("mxh-row__thumbnail--waiting", texture == null);
                 if (texture == null) thumbnailsPending = true;
             }
-            detail.text = row.Light != null ? LightDetail(row.Light) : Detail(row);
+            detail.text = row.Light != null ? LightDetail(row.Light) : row.Bones != null ? string.Empty : Detail(row);
             // Bones share the line with the detail at most half and half; lone pills keep their width beside the whole detail.
             detail.EnableInClassList("mxh-row__detail--short", bonesShown);
             extras.EnableInClassList("mxh-row__extras--pills", !bonesShown);
@@ -529,24 +601,41 @@ namespace Orbiters.Mixer.Editor
         private int Lines(HierarchyRow row) => !Tall(row) ? 1 : row.VrchatAvatar ? 3 : 2;
 
         /// <summary>Two lines for rows with more than a name: meshes (with their picture), a light, My Avatar's drop
-        /// field or ReFit question, an update, or an armature whose bone buttons do not fit beside its name. One in
-        /// compact rows.</summary>
+        /// field or ReFit question, an update, or an armature whose bone buttons do not fit beside its name (the meshes
+        /// on its bones give it no picture). One in compact rows.</summary>
         private bool Tall(HierarchyRow row)
         {
             if (row == null || row.IsScene || row.Object == null || Compact) return false;
             if (row.IsBone) return false;
-            return row.HasMeshes || row.Light != null || row.DropTool != null || row.RefitTool != null || row.Update != null || (row.Bones != null && !BonesFitInline(row));
+            return (row.HasMeshes && row.Bones == null && !PlainInArmature(row)) || row.Light != null || row.DropTool != null || row.RefitTool != null || row.Update != null || (row.Bones != null && !BonesFitInline(row));
+        }
+
+        /// <summary>
+        /// Whether a row shows a picture of the meshes at and below it: not a light's (its ball), not the armature's nor a
+        /// plain transform inside an armature (a bone the scan did not count, a helper): what hangs on those (a hat on the
+        /// head) is pictured on its own row, the accessory's root (it has the renderer or is the prefab or model instance).
+        /// </summary>
+        private static bool Pictured(HierarchyRow row) => row.HasMeshes && row.Light == null && row.Bones == null && !PlainInArmature(row);
+
+        // A row inside an armature (below the row with the bone buttons) with no mesh of its own that roots no prefab or
+        // model instance.
+        private static bool PlainInArmature(HierarchyRow row)
+        {
+            if (row.OwnMesh || row.PrefabRoot) return false;
+            for (var parent = row.Parent; parent != null; parent = parent.Parent)
+                if (parent.Bones != null) return true;
+            return false;
         }
 
         // Name, badges and six bone buttons on one line: the indent plus about 430 points.
         private bool BonesFitInline(HierarchyRow row)
         {
             float width = list != null ? list.layout.width : float.NaN;
-            return !float.IsNaN(width) && width >= Mathf.Max(0, row.Depth - 1) * 14f + 470f;
+            return !float.IsNaN(width) && width >= IndentOf(row.Depth) + 470f;
         }
 
-        // The armature rows change height as the window crosses the width where their buttons fit beside the name (each
-        // row at its own width: its indent counts).
+        // The indent step follows the width (rows are bound again when it changes), and the armature rows change height as
+        // the window crosses the width where their buttons fit beside the name (each row at its own width: its indent counts).
         private float laidOutWidth = -1f;
         private void OnWidthChanged()
         {
@@ -554,7 +643,8 @@ namespace Orbiters.Mixer.Editor
             if (Mathf.Abs(width - laidOutWidth) < 0.5f) return;
             float before = laidOutWidth;
             laidOutWidth = width;
-            bool Fits(HierarchyRow r, float at) => at >= Mathf.Max(0, r.Depth - 1) * 14f + 470f;
+            if (UpdateIndentStep()) { RefreshRows(); return; }
+            bool Fits(HierarchyRow r, float at) => at >= IndentOf(r.Depth) + 470f;
             if (model.Rows.Any(r => r.Bones != null && (before < 0f || Fits(r, before) != Fits(r, width)))) RefreshRows();
         }
 
@@ -582,7 +672,7 @@ namespace Orbiters.Mixer.Editor
                 if (element.resolvedStyle.display == DisplayStyle.None || !element.ClassListContains("mxh-row--picture")) continue;
                 var row = RowOf(element);
                 var thumbnail = ViewOf(element)?.Thumbnail;
-                if (row?.Object == null || !row.HasMeshes || thumbnail == null || thumbnail.image != null) continue;
+                if (row?.Object == null || !Pictured(row) || thumbnail == null || thumbnail.image != null) continue;
                 string key = ThumbnailKey(row);
                 if (key == null) continue;
                 var texture = ModelThumbnails.Get(row.Object, key, transparent: true, keepOnDisk: PictureOnDisk(row));

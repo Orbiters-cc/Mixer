@@ -14,7 +14,7 @@ namespace Orbiters.Mixer.Editor
     // Animator), dropping prefabs and scene objects from elsewhere, and the context menus.
     internal sealed partial class MixerHierarchyWindow
     {
-        private enum DropZone { None, Above, Onto, Below }
+        internal enum DropZone { None, Above, Onto, Below }
 
         private int dragFrom = -1;
         private Vector2 dragStart;
@@ -25,6 +25,9 @@ namespace Orbiters.Mixer.Editor
         /// Asks to save a scene with changes before it is closed (Save, Don't Save or Cancel, as Unity does); false
         /// cancels. Tests replace it.
         /// </summary>
+        /// <summary>Opens a scene beside the others (tests replace it to make one fail).</summary>
+        internal static Func<string, OpenSceneMode, Scene> OpenSceneAdditive = EditorSceneManager.OpenScene;
+
         internal static Func<Scene, bool> AskToSaveScene = scene => EditorSceneManager.SaveModifiedScenesIfUserWantsTo(new[] { scene });
 
         private void BeginDrag(int index, PointerDownEvent evt)
@@ -66,6 +69,7 @@ namespace Orbiters.Mixer.Editor
 
         private void EndDrag()
         {
+            StopEdgeScroll();
             dragFrom = -1;
             dropRow = -1;
             dropZone = DropZone.None;
@@ -90,7 +94,7 @@ namespace Orbiters.Mixer.Editor
             dropRow = index;
             MixerUi.Show(dragLine, true);
             dragLine.EnableInClassList("mxh-dragline--onto", dropZone == DropZone.Onto);
-            float indent = Mathf.Max(0, row.Depth - 1) * 14f + 24f;
+            float indent = IndentOf(row.Depth) + 24f;
             dragLine.style.left = dropZone == DropZone.Onto ? 2f : indent;
             dragLine.style.top = dropZone == DropZone.Above ? rowTop : dropZone == DropZone.Below ? rowTop + h - 2f : rowTop;
             dragLine.style.height = dropZone == DropZone.Onto ? h : 2f;
@@ -102,48 +106,337 @@ namespace Orbiters.Mixer.Editor
         private static List<GameObject> DraggedPrefabs() =>
             DragAndDrop.objectReferences.OfType<GameObject>().Where(g => g != null && !g.scene.IsValid() && EditorUtility.IsPersistent(g)).ToList();
 
+        // Scene assets, when they are all the drag holds (as Unity's Hierarchy takes them).
+        private static List<SceneAsset> DraggedScenes()
+        {
+            var references = DragAndDrop.objectReferences;
+            if (references == null || references.Length == 0 || references.Any(o => !(o is SceneAsset))) return new List<SceneAsset>();
+            return references.Cast<SceneAsset>().ToList();
+        }
+
         private void OnDragUpdated(DragUpdatedEvent evt)
         {
+            if (DragOver(evt.mousePosition)) evt.StopPropagation();
+        }
+
+        // The drop line and Unity's cursor for what is dragged over a point of the window. False when it is nothing this
+        // list takes.
+        private bool DragOver(Vector2 worldPosition)
+        {
+            if (DraggedScenes().Count > 0)
+            {
+                bool refused = ScenesRefused() != null;
+                if (refused) { dropRow = -1; dropZone = DropZone.None; MixerUi.Show(dragLine, false); }
+                else UpdateSceneDrop(worldPosition);
+                DragAndDrop.visualMode = refused ? DragAndDropVisualMode.Rejected : DragAndDropVisualMode.Copy;
+                return true;
+            }
             var moving = DraggedSceneObjects();
             var prefabs = DraggedPrefabs();
-            if (moving.Count == 0 && prefabs.Count == 0) return;
-            UpdateDrop(evt.mousePosition);
+            if (moving.Count == 0 && prefabs.Count == 0) return false;
+            UpdateDrop(worldPosition);
             if (moving.Count > 0) DragAndDrop.visualMode = dropRow >= 0 ? DragAndDropVisualMode.Move : DragAndDropVisualMode.Rejected;
             else DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
-            evt.StopPropagation();
+            return true;
         }
 
         private void OnDragPerform(DragPerformEvent evt)
         {
+            var scenes = DraggedScenes();
             var moving = DraggedSceneObjects();
             var prefabs = DraggedPrefabs();
             MixerUi.Show(dragLine, false);
-            if (moving.Count == 0 && prefabs.Count == 0) return;
-            DragAndDrop.AcceptDrag();
-            var target = dropRow >= 0 ? model[dropRow] : null;
-            if (moving.Count > 0) { if (target != null) Move(moving, target, dropZone); }
-            else DropPrefabs(prefabs, target, dropZone);
-            EndDrag();
-            evt.StopPropagation();
+            if (scenes.Count == 0 && moving.Count == 0 && prefabs.Count == 0) return;
+            try
+            {
+                // The place under the pointer now: the rows may have been rebuilt (an import, another tool) since the last
+                // drag update, so the row index it kept may name another object.
+                DragOver(evt.mousePosition);
+                MixerUi.Show(dragLine, false);
+                if (DragAndDrop.visualMode == DragAndDropVisualMode.Rejected) return;
+                DragAndDrop.AcceptDrag();
+                var target = dropRow >= 0 ? model[dropRow] : null;
+                // As Unity's Hierarchy: Alt opens the scenes without loading them.
+                if (scenes.Count > 0) DropScenes(scenes, target, dropZone, evt.altKey);
+                else if (moving.Count > 0) { if (target != null) Move(moving, target, dropZone); }
+                else DropPrefabs(prefabs, target, dropZone);
+            }
+            finally
+            {
+                EndDrag();
+                evt.StopPropagation();
+            }
         }
 
-        private void Move(List<GameObject> moving, HierarchyRow target, DropZone zone)
+        // ---- Scene assets dropped: opened beside the others, as Unity's Hierarchy does ----------------------------------
+
+        // Why scenes cannot be opened now, or null.
+        private static string ScenesRefused()
         {
-            // Only the topmost of the moved objects move; their descendants follow.
-            var roots = moving.Where(g => !moving.Any(o => o != g && g.transform.IsChildOf(o.transform))).ToList();
-            if (target.Object != null && roots.Contains(target.Object)) return; // released where it was
-            if (roots.Any(IsStageRoot)) { toasts.Show("The prefab's root stays where it is.", true); return; }
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return "Scenes open from the Hierarchy outside Play mode.";
+            if (PrefabStageUtility.GetCurrentPrefabStage() != null) return "Scenes open once Prefab Mode is closed.";
+            return null;
+        }
+
+        // Where dropped scenes go: before a scene whose header's upper half is under the pointer, else after the scene of
+        // the row under it (after the last scene below the rows). The line shows that place between the scenes.
+        private void UpdateSceneDrop(Vector2 worldPosition)
+        {
+            var local = list.WorldToLocal(worldPosition);
+            int index = list.ItemAt(local);
+            dropRow = index; dropZone = DropZone.Below;
+            // Over the search bar or the footer (a drag scrolling at the edge): no drop there.
+            if (!list.Viewport.worldBound.Contains(worldPosition)) { dropRow = -1; dropZone = DropZone.None; MixerUi.Show(dragLine, false); return; }
+            int last = model.Count - 1;
+            float y;
+            if (index >= 0 && model[index].IsScene && list.ChangeCoordinatesTo(list.Viewport, local).y - list.TopOf(index) < list.HeightOf(index) * 0.5f)
+            {
+                dropZone = DropZone.Above;
+                y = list.TopOf(index);
+            }
+            else
+            {
+                if (index >= 0) { last = index; while (last + 1 < model.Count && !model[last + 1].IsScene) last++; }
+                else dropRow = -1;
+                y = last >= 0 ? list.TopOf(last) + list.HeightOf(last) - 2f : 0f;
+            }
+            // The place may be off screen (a long scene): the line waits at the list's edge, toward it.
+            y = Mathf.Clamp(y, 0f, Mathf.Max(0f, list.ViewportHeight - 2f));
+            MixerUi.Show(dragLine, true);
+            dragLine.EnableInClassList("mxh-dragline--onto", false);
+            dragLine.style.left = 2f;
+            dragLine.style.top = y;
+            dragLine.style.height = 2f;
+        }
+
+        /// <summary>
+        /// Opens dropped scene assets additively, as Unity's Hierarchy does: before <paramref name="target"/>'s scene when
+        /// dropped above its header (<see cref="DropZone.Above"/>), else after the scene of <paramref name="target"/>, or
+        /// after every scene without one; in the order dragged; without loading them when <paramref name="unloaded"/> (Alt).
+        /// A scene already open is not opened again: its header is shown. Nothing is recorded for Undo and no scene is
+        /// made dirty (as Unity). Refused in Play mode and Prefab Mode. Returns the scenes opened.
+        /// </summary>
+        internal List<Scene> DropScenes(IList<SceneAsset> assets, HierarchyRow target, DropZone zone, bool unloaded)
+        {
+            var opened = new List<Scene>();
+            string refused = ScenesRefused();
+            if (refused != null) { toasts.Show(refused, true); return opened; }
+            Scene shown = default;
+            var failed = new List<string>();
+            foreach (var asset in assets)
+            {
+                string path = asset != null ? AssetDatabase.GetAssetPath(asset) : null;
+                if (string.IsNullOrEmpty(path)) continue;
+                var open = SceneManager.GetSceneByPath(path);
+                if (open.IsValid()) { shown = open; continue; }
+                // One scene that does not open (a broken file, a missing dependency) leaves the others to open and be placed.
+                try
+                {
+                    var scene = OpenSceneAdditive(path, unloaded ? OpenSceneMode.AdditiveWithoutLoading : OpenSceneMode.Additive);
+                    if (scene.IsValid()) opened.Add(scene); else failed.Add(asset.name);
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e);
+                    failed.Add(asset.name + " (" + e.Message + ")");
+                }
+            }
+            // Opened scenes come last: placed before or after the target's scene, keeping their order.
+            var anchor = target != null ? target.Scene : default;
+            if (opened.Count > 0 && anchor.IsValid() && !opened.Contains(anchor))
+            {
+                if (zone == DropZone.Above && target.IsScene)
+                    foreach (var scene in opened) EditorSceneManager.MoveSceneBefore(scene, anchor);
+                else
+                    for (int i = opened.Count - 1; i >= 0; i--) EditorSceneManager.MoveSceneAfter(opened[i], anchor);
+            }
+            if (opened.Count > 0) shown = opened[opened.Count - 1];
+            else if (shown.IsValid() && failed.Count == 0) toasts.Show(shown.name + " is already open.");
+            if (failed.Count > 0) toasts.Show("Could not open " + string.Join(", ", failed) + ".", true);
+            ResetRows();
+            RebuildNow();
+            if (shown.IsValid())
+            {
+                int index = model.Rows.FindIndex(r => r.IsScene && r.Scene == shown);
+                if (index >= 0) list.Reveal(index);
+            }
+            return opened;
+        }
+
+        // ---- Scrolling at the list's edges while a drag rests there ----------------------------------------------------
+
+        // The band at the top and bottom of the list where a drag scrolls it, and the speeds (rows a second) at its inner
+        // edge and at the list's edge (or past it inside this window: over the search bar or the footer).
+        internal const float EdgeBand = 32f, EdgeSlowest = 3f, EdgeFastest = 30f;
+        [NonSerialized] private Vector2 edgePointer;
+        [NonSerialized] private double edgeLast;
+        [NonSerialized] private bool edgeOverTrusted;
+        [NonSerialized] private IVisualElementScheduledItem edgeTimer;
+
+        /// <summary>
+        /// Whether the pointer is still over this window (screen coordinates from the system): a drag that went on into
+        /// another window without this one hearing of it stops the scrolling. Tests replace it (their window is off screen).
+        /// </summary>
+        internal static Func<MixerHierarchyWindow, bool> PointerOverWindow = window => window.PointerOnScreenIsOver();
+
+        /// <summary>Whether a drag is scrolling the list (tests).</summary>
+        internal bool EdgeScrolling => edgeTimer != null && edgeTimer.isActive;
+
+        /// <summary>
+        /// Rows a second to scroll for a drag at <paramref name="y"/> in a list from <paramref name="top"/> to
+        /// <paramref name="bottom"/> (window points): negative toward the top, 0 outside the bands. Grows with the square
+        /// of how far into the band the pointer is, so the first points of the band creep and its edge runs. Past the
+        /// list's edge it is the fastest: callers only ask for points inside the window (<see cref="EdgeSpeedAt"/>).
+        /// </summary>
+        internal static float EdgeSpeed(float y, float top, float bottom)
+        {
+            float band = Mathf.Min(EdgeBand, (bottom - top) / 4f);
+            if (band <= 0f) return 0f;
+            if (y < top + band) { float d = Mathf.Clamp01((top + band - y) / band); return -Mathf.Lerp(EdgeSlowest, EdgeFastest, d * d); }
+            if (y > bottom - band) { float d = Mathf.Clamp01((y - (bottom - band)) / band); return Mathf.Lerp(EdgeSlowest, EdgeFastest, d * d); }
+            return 0f;
+        }
+
+        // The speed for a drag of what this list takes at a point of the window: 0 outside the window (beside it, above or
+        // below it) and for anything it would refuse (a material, a script).
+        private float EdgeSpeedAt(Vector2 point)
+        {
+            if (list == null || root == null || !root.worldBound.Contains(point) || !DragAccepted()) return 0f;
+            var bounds = list.Viewport.worldBound;
+            return EdgeSpeed(point.y, bounds.yMin, bounds.yMax);
+        }
+
+        // Every drag over the window (on the way to any row, button or field): where the pointer is, and the scrolling
+        // started when it is in a band. The timer scrolls while the pointer rests (no events come then).
+        private void TrackEdgeDrag(DragUpdatedEvent evt)
+        {
+            edgePointer = evt.mousePosition;
+            // The pointer is over this window now: a check that says otherwise (displays scaled differently) is not
+            // listened to for this drag.
+            edgeOverTrusted = PointerOverWindow(this);
+            if (EdgeSpeedAt(edgePointer) == 0f) { StopEdgeScroll(); return; }
+            if (EdgeScrolling) return;
+            edgeLast = EditorApplication.timeSinceStartup;
+            if (edgeTimer == null) edgeTimer = root.schedule.Execute(EdgeTick).Every(16);
+            else edgeTimer.Resume();
+        }
+
+        // What a drop on this list takes: scene assets, scene objects, prefabs and models.
+        private bool DragAccepted()
+        {
+            return DraggedScenes().Count > 0 || DraggedSceneObjects().Count > 0 || DraggedPrefabs().Count > 0;
+        }
+
+        private void StopEdgeScroll()
+        {
+            if (edgeTimer != null) edgeTimer.Pause();
+        }
+
+        // The window goes (closed, a script reload): its timer with it.
+        private void DisposeEdgeScroll()
+        {
+            StopEdgeScroll();
+            edgeTimer = null;
+        }
+
+        private void EdgeTick()
+        {
+            double now = EditorApplication.timeSinceStartup;
+            float seconds = (float)Math.Min(0.1, Math.Max(0.0, now - edgeLast));
+            edgeLast = now;
+            if ((edgeOverTrusted && !PointerOverWindow(this)) || !ScrollAtEdge(seconds)) StopEdgeScroll();
+        }
+
+        /// <summary>
+        /// Scrolls for <paramref name="seconds"/> at the speed of the drag's place in the edge bands, then shows the drop
+        /// for what is now under the resting pointer, as a drag update would (a bone's button first, then the row). False
+        /// when there is nothing to scroll (out of the bands or the window, at the end, nothing this list takes).
+        /// </summary>
+        internal bool ScrollAtEdge(float seconds)
+        {
+            float speed = EdgeSpeedAt(edgePointer);
+            if (speed == 0f) return false;
+            double before = list.First;
+            list.SetFirst(before + speed * seconds);
+            if (Math.Abs(list.First - before) < 0.0001d) return speed < 0f ? before > 0.0001d : before < list.MaxFirst - 0.0001d;
+            HoverAt(edgePointer);
+            return true;
+        }
+
+        // The drop feedback for what is under a resting pointer: a bone's button lit (others put out), else the row's line.
+        internal void HoverAt(Vector2 point)
+        {
+            var picked = root.panel != null ? root.panel.Pick(point) : null;
+            Button bone = null;
+            for (var e = picked; e != null && e != root; e = e.parent)
+                if (e is Button b && b.ClassListContains("mxh-bone")) { bone = b; break; }
+            foreach (var lit in root.Query(className: "mxh-bone--drop").ToList()) if (lit != bone) lit.RemoveFromClassList("mxh-bone--drop");
+            if (bone != null && bone.enabledInHierarchy && bone.userData is Func<QuickBones, Transform> which)
+            {
+                VisualElement row = bone;
+                while (row != null && !row.ClassListContains("mxh-row")) row = row.parent;
+                if (row != null && DragOverBone(bone, row, which)) return;
+            }
+            if (!DragOver(point)) MixerUi.Show(dragLine, false);
+        }
+
+        // The system's pointer over this window's place on screen (Windows; elsewhere, true: the drag's own events stop it).
+        private bool PointerOnScreenIsOver()
+        {
+#if UNITY_EDITOR_WIN
+            if (!GetCursorPos(out var cursor)) return true;
+            float scale = EditorGUIUtility.pixelsPerPoint;
+            var at = new Vector2(cursor.X / scale, cursor.Y / scale);
+            var place = position;
+            // A few points of slack for rounding between the system's pixels and the window's points.
+            place.xMin -= 4f; place.yMin -= 24f; place.xMax += 4f; place.yMax += 4f;
+            return place.Contains(at);
+#else
+            return true;
+#endif
+        }
+
+#if UNITY_EDITOR_WIN
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct CursorPoint { public int X, Y; }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out CursorPoint point);
+#endif
+
+        // Only the topmost of the moved objects move; their descendants follow.
+        private static List<GameObject> TopMost(List<GameObject> moving) =>
+            moving.Where(g => !moving.Any(o => o != g && g.transform.IsChildOf(o.transform))).ToList();
+
+        /// <summary>
+        /// Why <paramref name="roots"/> cannot go under or beside <paramref name="anchor"/> (null for a scene's root), or
+        /// null when they can.
+        /// </summary>
+        private static string MoveRefusal(List<GameObject> roots, GameObject anchor)
+        {
+            if (roots.Any(IsStageRoot)) return "The prefab's root stays where it is.";
             // Unity cannot restructure a prefab instance: what it holds moves once the prefab is opened or unpacked.
             var locked = roots.FirstOrDefault(IsLockedInPrefab);
-            if (locked != null) { toasts.Show(locked.name + " is part of a prefab instance: open the prefab, or unpack the instance, to move it.", true); return; }
-            if (target.IsDontDestroyOnLoad) { toasts.Show("Objects go to DontDestroyOnLoad from their scripts in Play mode.", true); return; }
+            if (locked != null) return locked.name + " is part of a prefab instance: open the prefab, or unpack the instance, to move it.";
+            if (anchor != null && roots.Any(go => anchor.transform.IsChildOf(go.transform))) return "An object cannot go under its own child.";
+            return null;
+        }
+
+        // True when the objects moved.
+        private bool Move(List<GameObject> moving, HierarchyRow target, DropZone zone)
+        {
+            var roots = TopMost(moving);
+            if (target.Object != null && roots.Contains(target.Object)) return false; // released where it was
+            string refusal = MoveRefusal(roots, target.IsScene ? null : target.Object);
+            if (refusal != null) { toasts.Show(refusal, true); return false; }
+            if (target.IsDontDestroyOnLoad) { toasts.Show("Objects go to DontDestroyOnLoad from their scripts in Play mode.", true); return false; }
             // Their paths in their avatars before the move: the animations bound to them are offered to follow.
             var captured = AnimationRepath.Capture(roots);
             Undo.IncrementCurrentGroup();
             Undo.SetCurrentGroupName("Move " + (roots.Count == 1 ? roots[0].name : roots.Count + " objects"));
             if (target.IsScene)
             {
-                if (!target.Scene.isLoaded) return;
+                if (!target.Scene.isLoaded) return false;
                 var stage = PrefabStageUtility.GetCurrentPrefabStage();
                 if (stage != null && stage.scene == target.Scene && stage.prefabContentsRoot != null)
                 {
@@ -157,11 +450,10 @@ namespace Orbiters.Mixer.Editor
                 }
                 AskRepath(captured);
                 RebuildAfterEdit();
-                return;
+                return true;
             }
             var anchor = target.Object;
-            if (anchor == null) return;
-            foreach (var go in roots) if (anchor.transform.IsChildOf(go.transform)) { toasts.Show("An object cannot go under its own child.", true); return; }
+            if (anchor == null) return false;
             if (zone == DropZone.Onto || IsStageRoot(anchor))
             {
                 foreach (var go in roots)
@@ -186,6 +478,7 @@ namespace Orbiters.Mixer.Editor
             }
             AskRepath(captured);
             RebuildAfterEdit();
+            return true;
         }
 
         // Unity moves only scene roots to another scene: a child leaves its parent first.

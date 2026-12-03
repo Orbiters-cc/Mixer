@@ -119,6 +119,8 @@
 .mxh-bone:hover { background-color: rgba(255, 255, 255, 0.12); color: #ffffff; }
 .mxh-bone.mx-pressed { scale: 0.92 0.92; background-color: var(--mixer-accent-a22); color: var(--mixer-accent-text); }
 .mxh-bone:disabled { opacity: 0.35; }
+/* A drag over a bone's button: what is dropped goes under that bone. */
+.mxh-bone.mxh-bone--drop, .mxh-bone.mxh-bone--drop:hover { scale: 1.08 1.08; background-color: var(--mixer-accent-a22); color: var(--mixer-accent-text); }
 /* ReFit (an item that may not fit) and Update (a newer version of an item a tool added): small pills on the second
    line, right after the detail. */
 .mxh-refit, .mxh-row__update { height: 16px; min-height: 16px; margin: 0 4px 0 0; padding: 0 8px; border-radius: 8px; }
