@@ -45,26 +45,43 @@ namespace Orbiters.Mixer.Editor
         {
             if (dragFrom < 0) return;
             // A release outside the window never came back as a pointer up: a move without the button held is no drag.
-            if ((evt.pressedButtons & 1) == 0) { EndDrag(); return; }
+            if ((evt.pressedButtons & 1) == 0) { press = default; EndDrag(); return; }
             if (((Vector2)evt.position - dragStart).magnitude < 5f) return;
             StartDrag();
         }
 
-        private void OnViewportPointerUp(PointerUpEvent evt) => EndDrag();
+        private void OnViewportPointerUp(PointerUpEvent evt)
+        {
+            if (evt.button == 0 && dragFrom >= 0) ReleasePress(evt.position);
+            else press = default;
+            EndDrag();
+        }
+
+        /// <summary>
+        /// Starts Unity's drag and drop of scene objects (tests replace it: a drag only starts from a real mouse event).
+        /// </summary>
+        internal static Action<Object[], string> StartUnityDrag = (objects, title) =>
+        {
+            DragAndDrop.PrepareStartDrag();
+            DragAndDrop.objectReferences = objects;
+            DragAndDrop.paths = Array.Empty<string>();
+            DragAndDrop.StartDrag(title);
+        };
 
         // Unity's own drag and drop, as its Hierarchy does: the rows land in Inspector fields (a PhysBone's root, a
         // constraint's source), the Project (a prefab), the Animator, Unity's Hierarchy and back here (a move).
+        // The selection stays as it is (the Inspector keeps its object): the drag carries the pressed row, or the selection
+        // it is part of (HierarchyPress.Dragged).
         private void StartDrag()
         {
             var row = model[dragFrom];
             dragFrom = -1;
-            var objects = Selection.gameObjects.Where(g => g != null && g.scene.IsValid()).Cast<Object>().ToArray();
-            if (objects.Length == 0 && row?.Object != null) objects = new Object[] { row.Object };
+            // The row under the press may have changed since (a rebuild): only the pressed object is dragged.
+            if (row == null || row.InstanceId != press.Id) row = press.Id != 0 ? model[model.IndexOf(press.Id)] : null;
+            var objects = DraggedObjects(row);
+            press = default;
             if (objects.Length == 0) return;
-            DragAndDrop.PrepareStartDrag();
-            DragAndDrop.objectReferences = objects;
-            DragAndDrop.paths = Array.Empty<string>();
-            DragAndDrop.StartDrag(objects.Length == 1 ? objects[0].name : "<Multiple>");
+            StartUnityDrag(objects, objects.Length == 1 ? objects[0].name : "<Multiple>");
         }
 
         private void EndDrag()
@@ -158,7 +175,8 @@ namespace Orbiters.Mixer.Editor
                 var target = dropRow >= 0 ? model[dropRow] : null;
                 // As Unity's Hierarchy: Alt opens the scenes without loading them.
                 if (scenes.Count > 0) DropScenes(scenes, target, dropZone, evt.altKey);
-                else if (moving.Count > 0) { if (target != null) Move(moving, target, dropZone); }
+                // As Unity's Hierarchy after a drop: the objects moved are the selection (the press selected nothing).
+                else if (moving.Count > 0) { if (target != null && Move(moving, target, dropZone)) Selection.objects = moving.ToArray<Object>(); }
                 else DropPrefabs(prefabs, target, dropZone);
             }
             finally
@@ -604,7 +622,7 @@ namespace Orbiters.Mixer.Editor
             menu.AppendAction("Copy", _ => Copy());
             menu.AppendAction("Cut", _ => Cut());
             menu.AppendAction(HasCut ? "Paste (move what was cut)" : "Paste", _ => Paste());
-            menu.AppendAction(HasCut ? "Paste as Child (move what was cut)" : "Paste as Child", _ => Paste(go0));
+            menu.AppendAction(HasCut ? "Paste as Child (move what was cut)" : "Paste as Child", _ => PasteAsChild(go0));
             // One state for the whole selection, from the clicked row (as Unity does), not a flip per object.
             bool activate = !go0.activeSelf;
             menu.AppendAction(activate ? "Activate" : "Deactivate", _ => { foreach (var g in selected) { Undo.RecordObject(g, activate ? "Activate" : "Deactivate"); g.SetActive(activate); } RebuildAfterEdit(); });

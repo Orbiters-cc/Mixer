@@ -64,8 +64,22 @@
 .mxh-badge--missing { color: #ff8a8a; background-color: rgba(255, 107, 107, 0.16); }
 .mxh-badge--mixer { color: var(--mixer-accent-text); background-color: var(--mixer-accent-a14); }
 .mxh-row__components { flex-direction: row; align-items: center; margin-right: 4px; }
-.mxh-row__component { width: 14px; height: 14px; margin-left: 2px; opacity: 0.75; }
-.mxh-row__more { margin: 0 0 0 2px; padding: 0; font-size: 10px; color: #7c7c7c; }
+.mxh-row__component { width: 14px; height: 14px; margin-left: 2px; opacity: 0.75; overflow: visible; }
+/* A component with an enabled state: a click switches it (its row is neither selected nor dragged). */
+.mxh-row__component--switch { cursor: link; }
+.mxh-row__component--switch:hover { opacity: 1; }
+/* Switched off: a small red cross with a dark outline over the icon's bottom right corner (ComponentOffMark draws it). */
+.mxh-row__off { position: absolute; width: 10px; height: 10px; right: -5px; bottom: -5px; }
+.mxh-row__more { margin: 0 0 0 3px; padding: 0 2px; font-size: 10px; color: #7c7c7c; border-radius: 4px; cursor: link; }
+.mxh-row__more:hover { color: var(--mx-text); background-color: var(--mx-hover); }
+
+/* What a part of a row is and what a click on it does (a component's icon): a small card over the rows. */
+.mxh-popover {
+    position: absolute; max-width: 260px; padding: 6px 9px 7px 9px;
+    border-radius: 8px; background-color: #444444;
+}
+.mxh-popover__title { font-size: 12px; -unity-font-style: bold; color: var(--mx-text); white-space: normal; }
+.mxh-popover__hint { margin-top: 2px; font-size: 11px; color: var(--mx-text-2); white-space: normal; }
 .mxh-row__pick, .mxh-row__eye { width: 20px; height: 20px; min-width: 20px; margin: 0; opacity: 0; }
 .mxh-row:hover .mxh-row__pick, .mxh-row:hover .mxh-row__eye, .mxh-row__switch--off { opacity: 1; }
 .mxh-row__pick .mx-icon, .mxh-row__eye .mx-icon { width: 12px; height: 12px; --icon-color: #9a9a9a; }

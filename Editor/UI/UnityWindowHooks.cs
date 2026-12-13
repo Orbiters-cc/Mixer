@@ -112,6 +112,9 @@ namespace Orbiters.Mixer.Editor
             OrbitersEditorHost.Every("Mixer.UnityWindowHooks.Keep", 0.5, Keep, HostWhen.Always);
         }
 
+        /// <summary>Whether a window is Mixer's hidden stand-in for Unity's Hierarchy (no window the user sees).</summary>
+        internal static bool IsListener(Object window) => listener != null && window == listener;
+
         /// <summary>Whether Unity's pings reach the Mixer windows through the listener (else <see cref="MixerPing"/> tells them).</summary>
         internal static bool ListensToPings => HooksReady && !failed && listener is object && WindowsField.GetValue(null) is IList list && list.Contains(listener);
 

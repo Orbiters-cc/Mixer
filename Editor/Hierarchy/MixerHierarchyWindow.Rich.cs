@@ -422,6 +422,12 @@ namespace Orbiters.Mixer.Editor
             public VisualElement Logo;
             public Label PrefabBadge, MissingBadge, PaintingBadge, PosingBadge;
             public readonly Image[] ComponentIcon = new Image[ComponentIcons];
+            // The component each icon shows, and its enabled state as last shown (-1: it has none, 0: off, 1: on).
+            public readonly Component[] ComponentOf = new Component[ComponentIcons];
+            public readonly int[] ComponentState = new int[ComponentIcons];
+            public readonly ComponentOffMark[] OffMark = new ComponentOffMark[ComponentIcons];
+            // The components past the icons, behind "+N".
+            public readonly List<Component> Hidden = new List<Component>();
             public Label More;
             public int ComponentsShown;
             // What the row was last bound to, in which refresh: a second bind of the same pass is skipped.
@@ -492,11 +498,15 @@ namespace Orbiters.Mixer.Editor
                 {
                     var image = new Image { scaleMode = ScaleMode.ScaleToFit, pickingMode = PickingMode.Position };
                     image.AddToClassList("mxh-row__component");
+                    var mark = new ComponentOffMark();
+                    image.Add(mark);
                     MixerUi.Show(image, false);
                     view.Components.Add(image);
                     view.ComponentIcon[i] = image;
+                    view.OffMark[i] = mark;
                 }
                 view.More = MixerUi.Text("+", "mxh-row__more");
+                view.More.pickingMode = PickingMode.Position;
                 MixerUi.Show(view.More, false);
                 view.Components.Add(view.More);
                 row.userData = view;

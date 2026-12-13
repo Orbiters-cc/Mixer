@@ -57,11 +57,10 @@ namespace Orbiters.Mixer.Editor
         // The row the keys step from: the one last clicked or stepped to (a range keeps the anchor as Unity's active object).
         private int cursorId;
         private int renamingId;
+        // A rename just began: its row's field takes the keyboard when next bound, whatever text the reused field held.
+        private bool renameFocus;
         // A selection this window made: its change needs no reveal (the row is on screen) nor a rebuild.
         [NonSerialized] private bool selectingHere;
-        // What Cut took (instance ids, kept across script reloads): the next Paste moves those objects, so every reference
-        // to them (bones, PhysBones, constraints, other tools' fields) still holds. Shown dimmed until then.
-        private const string CutKey = "Orbiters.Mixer.Hierarchy.Cut";
         private double lastRebuild, lastPersist;
         private int persistedVersion = -1;
         // The indent step the rows are bound with, and the deepest level of the rows listed (folds and filters change it).
@@ -121,6 +120,7 @@ namespace Orbiters.Mixer.Editor
             HierarchyVrchat.Changed += MarkRebind;
             BoneSubSelection.Changed += OnSubSelectionChanged;
             AnimationPathWatch.Changed += OnAnimationPaths;
+            ObjectChangeEvents.changesPublished += OnObjectsCreated;
             HookUnity();
         }
 
@@ -145,7 +145,9 @@ namespace Orbiters.Mixer.Editor
             HierarchyVrchat.Changed -= MarkRebind;
             BoneSubSelection.Changed -= OnSubSelectionChanged;
             AnimationPathWatch.Changed -= OnAnimationPaths;
+            ObjectChangeEvents.changesPublished -= OnObjectsCreated;
             UnhookUnity();
+            HookPanel(null);
             DisposeEdgeScroll();
             PersistExpanded(force: true);
             ReleasePictures();
@@ -288,16 +290,45 @@ namespace Orbiters.Mixer.Editor
             root.RegisterCallback<DragLeaveEvent>(evt => { if (evt.target == root) StopEdgeScroll(); }, TrickleDown.TrickleDown);
             root.RegisterCallback<DragExitedEvent>(_ => StopEdgeScroll(), TrickleDown.TrickleDown);
             root.RegisterCallback<DragPerformEvent>(_ => StopEdgeScroll(), TrickleDown.TrickleDown);
-            root.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
-            root.RegisterCallback<ValidateCommandEvent>(OnValidateCommand);
-            root.RegisterCallback<ExecuteCommandEvent>(OnCommand);
+            // Keys and Edit commands are heard at the panel's own root, not this window's: UIToolkit sends them to the focused
+            // element, and with none (the window focused from its tab, after a rename or a search) to the panel's root, above
+            // rootVisualElement, where they never reached the hierarchy (F2, Ctrl+C, Ctrl+V and Ctrl+D did nothing).
+            HookPanel(root.panel);
+            root.RegisterCallback<AttachToPanelEvent>(evt => HookPanel(evt.destinationPanel));
+            root.RegisterCallback<DetachFromPanelEvent>(_ => HookPanel(null));
             footer = MixerUi.Text("", "mxh-footer");
             root.Add(footer);
             toasts = new MixerToasts();
             root.Add(toasts);
+            popover = new HierarchyPopover();
+            root.Add(popover);
+            // A press anywhere, a scroll or a drag puts it away (its icon's own press shows it again with the new state).
+            root.RegisterCallback<PointerDownEvent>(_ => popover.Hide(null), TrickleDown.TrickleDown);
+            list.Scrolled += () => popover.Hide(null);
+            root.RegisterCallback<DragUpdatedEvent>(_ => popover.Hide(null), TrickleDown.TrickleDown);
             root.schedule.Execute(Tick).Every(50);
             built = true;
             dirty = true;
+        }
+
+        // The panel's root the keys and commands are heard at (null: none yet).
+        [NonSerialized] private VisualElement keyRoot;
+
+        private void HookPanel(IPanel panel)
+        {
+            var tree = panel?.visualTree;
+            if (tree == keyRoot) return;
+            if (keyRoot != null)
+            {
+                keyRoot.UnregisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
+                keyRoot.UnregisterCallback<ValidateCommandEvent>(OnValidateCommand, TrickleDown.TrickleDown);
+                keyRoot.UnregisterCallback<ExecuteCommandEvent>(OnCommand, TrickleDown.TrickleDown);
+            }
+            keyRoot = tree;
+            if (keyRoot == null) return;
+            keyRoot.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
+            keyRoot.RegisterCallback<ValidateCommandEvent>(OnValidateCommand, TrickleDown.TrickleDown);
+            keyRoot.RegisterCallback<ExecuteCommandEvent>(OnCommand, TrickleDown.TrickleDown);
         }
 
         private void BuildTopBar()
@@ -380,6 +411,11 @@ namespace Orbiters.Mixer.Editor
             ReleaseUnusedPictures();
             TickHooks();
             if (!visible) return;
+            // Something cut or pasted (here or in Unity's Hierarchy): the cut rows' dimmed look.
+            bool cut = UnityClipboard.HasCut;
+            if (cut != cutShown) { cutShown = cut; rebind = true; }
+            // A component switched elsewhere (its Inspector, a script in Play mode, Undo): its icon's cross.
+            if (!dirty) PollComponentStates();
             if (!dirty && model.NeedsRefresh) MarkChanged();
             if (!dirty)
             {
@@ -598,13 +634,13 @@ namespace Orbiters.Mixer.Editor
                 if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter) { CommitRename(row, rename, true); evt.StopPropagation(); }
                 else if (evt.keyCode == KeyCode.Escape) { CommitRename(row, rename, false); evt.StopPropagation(); }
             }, TrickleDown.TrickleDown);
-            RowView.Of(row);
+            HookComponentIcons(row, RowView.Of(row));
             return row;
         }
 
         private HierarchyRow RowOf(VisualElement element) => model[list.ItemOf(element)];
 
-        private static readonly string[] ControlClasses = { "mxh-row__active", "mxh-row__sphere", "mxh-row__chevron", "mxh-row__switches", "mxh-drop", "mxh-bones", "mxh-refit", "mxh-row__rename" };
+        private static readonly string[] ControlClasses = { "mxh-row__active", "mxh-row__sphere", "mxh-row__chevron", "mxh-row__switches", "mxh-drop", "mxh-bones", "mxh-refit", "mxh-row__rename", "mxh-row__component", "mxh-row__more" };
 
         private static bool OnControl(VisualElement target, VisualElement row)
         {
@@ -659,7 +695,7 @@ namespace Orbiters.Mixer.Editor
             element.EnableInClassList("mxh-row--hidden", row.Hidden);
             element.EnableInClassList("mxh-row--odd", index % 2 == 1);
             element.EnableInClassList("mxh-row--excluded", row.Excluded);
-            element.EnableInClassList("mxh-row--cut", !row.IsScene && IsCut(row.InstanceId));
+            element.EnableInClassList("mxh-row--cut", !row.IsScene && cutShown && IsCut(row.Object));
             element.EnableInClassList("mxh-row--ping", pingId != 0 && !row.IsScene && row.InstanceId == pingId);
             BindDecorations(view);
             name.text = row.IsScene ? row.Name + (row.Scene.isLoaded && row.Scene.isDirty ? " *" : "") + (row.Scene.isLoaded || row.IsDontDestroyOnLoad ? "" : " (not loaded)") : row.Name;
@@ -687,24 +723,7 @@ namespace Orbiters.Mixer.Editor
             bool painting = subSelected && PaintsPicked();
             MixerUi.Show(view.PaintingBadge, subSelected && painting);
             MixerUi.Show(view.PosingBadge, subSelected && !painting);
-            int shown = 0;
-            bool more = false;
-            if (ShowComponents && row.Object != null && !row.VrchatAvatar)
-            {
-                foreach (var component in row.Components)
-                {
-                    if (component == null || component is Transform) continue;
-                    if (shown >= RowView.ComponentIcons) { more = true; break; }
-                    var image = view.ComponentIcon[shown];
-                    image.image = AssetPreview.GetMiniThumbnail(component);
-                    image.tooltip = component.GetType().Name;
-                    MixerUi.Show(image, true);
-                    shown++;
-                }
-            }
-            for (int i = shown; i < RowView.ComponentIcons; i++) { MixerUi.Show(view.ComponentIcon[i], false); view.ComponentIcon[i].image = null; }
-            MixerUi.Show(view.More, more);
-            view.ComponentsShown = shown + (more ? 1 : 0);
+            BindComponents(view, row);
             MixerUi.Show(dot, ShowDots);
             dot.EnableInClassList("mxh-row__dot--excluded", row.Excluded);
             dot.EnableInClassList("mxh-row__dot--linked", !row.Excluded && MixerLinkService.Connected);
@@ -715,8 +734,9 @@ namespace Orbiters.Mixer.Editor
             eye.EnableInClassList("mxh-row__switch--off", row.Hidden);
             if (view.PickIcon != null) view.PickIcon.Glyph = row.PickingDisabled ? IconGlyph.Lock : IconGlyph.Unlock;
             if (view.EyeIcon != null) view.EyeIcon.Glyph = row.Hidden ? IconGlyph.EyeOff : IconGlyph.Eye;
-            if (renaming && rename.value != row.Name && !rename.focusController?.focusedElement?.Equals(rename.Q(TextField.textInputUssName)) == true)
+            if (renaming && (renameFocus || rename.value != row.Name && !rename.focusController?.focusedElement?.Equals(rename.Q(TextField.textInputUssName)) == true))
             {
+                renameFocus = false;
                 rename.SetValueWithoutNotify(row.Name);
                 rename.schedule.Execute(() => { rename.Q(TextField.textInputUssName)?.Focus(); rename.SelectAll(); }).StartingIn(10);
             }
@@ -762,8 +782,9 @@ namespace Orbiters.Mixer.Editor
             MixerUi.Show(view.MissingBadge, false);
             MixerUi.Show(view.PaintingBadge, false);
             MixerUi.Show(view.PosingBadge, false);
-            for (int i = 0; i < RowView.ComponentIcons; i++) MixerUi.Show(view.ComponentIcon[i], false);
+            for (int i = 0; i < RowView.ComponentIcons; i++) { MixerUi.Show(view.ComponentIcon[i], false); view.ComponentOf[i] = null; }
             MixerUi.Show(view.More, false);
+            view.Hidden.Clear();
             view.ComponentsShown = 0;
         }
 
@@ -809,12 +830,57 @@ namespace Orbiters.Mixer.Editor
             // and Ctrl clicks still select in Unity). Nothing to drag then: a drag would move the selected mesh.
             bool plain = !evt.shiftKey && !evt.ctrlKey && !evt.commandKey;
             if (plain && row.Object != null && BoneSubSelection.Pick(row.Object.transform)) { RefreshRows(); return; }
-            BoneSubSelection.Clear();
-            if (evt.shiftKey && AnchorIndex() >= 0) Select(index, true, false);
-            else if (evt.ctrlKey || evt.commandKey) Select(index, false, true);
-            else if (!Selection.Contains(row.InstanceId)) Select(index, false, false);
-            else anchorId = cursorId = row.InstanceId;
+            if (row.Object == null) return;
+            // As Unity's Hierarchy: the press selects nothing yet. A release over the same row selects (ReleasePress); a
+            // drag carries the row, or the selection it is part of, and leaves the selection (and the Inspector) as it is.
+            press = new PendingPress { Id = row.InstanceId, Shift = evt.shiftKey && AnchorIndex() >= 0, Action = evt.ctrlKey || evt.commandKey };
             BeginDrag(index, evt);
+        }
+
+        // A press on a row waiting for its release (a click) or a drag.
+        private struct PendingPress
+        {
+            public int Id;
+            public bool Shift, Action;
+        }
+        [NonSerialized] private PendingPress press;
+
+        /// <summary>The row a press waits on (0: none; tests).</summary>
+        internal int PressedId => press.Id;
+
+        // The release of a press on a row: over the same row, without a drag, it selects as a click does.
+        private void ReleasePress(Vector2 worldPosition)
+        {
+            var pressed = press;
+            press = default;
+            if (pressed.Id == 0) return;
+            int index = list.ItemAt(list.WorldToLocal(worldPosition));
+            if (index < 0 || model[index] == null || model[index].IsScene || model[index].InstanceId != pressed.Id) return;
+            BoneSubSelection.Clear();
+            Select(index, pressed.Shift, pressed.Action && !pressed.Shift);
+        }
+
+        // The objects a drag from the pressed row carries (HierarchyPress.Dragged).
+        private Object[] DraggedObjects(HierarchyRow row)
+        {
+            if (row?.Object == null) return Array.Empty<Object>();
+            var selected = Selection.gameObjects.Where(g => g != null && g.scene.IsValid()).Select(g => g.GetInstanceID()).ToList();
+            var ids = HierarchyPress.Dragged(row.InstanceId, selected, press.Shift ? RangeTo(model.IndexOf(row.InstanceId)) : null, press.Shift, press.Action && !press.Shift);
+            var objects = new List<Object>();
+            foreach (int id in ids)
+                if (EditorUtility.InstanceIDToObject(id) is GameObject go && go != null && go.scene.IsValid()) objects.Add(go);
+            return objects.ToArray();
+        }
+
+        // The rows from the anchor to index (a Shift+click's range), or null without an anchor.
+        private List<int> RangeTo(int index)
+        {
+            int anchor = AnchorIndex();
+            if (anchor < 0 || index < 0) return null;
+            int from = Mathf.Min(anchor, index), to = Mathf.Max(anchor, index);
+            var ids = new List<int>();
+            for (int i = from; i <= to; i++) if (model[i]?.Object != null) ids.Add(model[i].InstanceId);
+            return ids;
         }
 
         private void OnRowDoubleClick(VisualElement element)
@@ -837,11 +903,7 @@ namespace Orbiters.Mixer.Editor
             var before = Selection.instanceIDs;
             if (range)
             {
-                int anchor = AnchorIndex();
-                int from = Mathf.Min(anchor, index), to = Mathf.Max(anchor, index);
-                var ids = new List<int>();
-                for (int i = from; i <= to; i++) if (model[i]?.Object != null) ids.Add(model[i].InstanceId);
-                Selection.instanceIDs = ids.ToArray();
+                Selection.instanceIDs = (RangeTo(index) ?? new List<int> { row.InstanceId }).ToArray();
             }
             else if (toggle)
             {
@@ -852,6 +914,8 @@ namespace Orbiters.Mixer.Editor
             }
             else
             {
+                // The row alone (setting only the active object keeps a selection it is already part of).
+                Selection.instanceIDs = new[] { row.InstanceId };
                 Selection.activeInstanceID = row.InstanceId;
                 anchorId = row.InstanceId;
             }
@@ -881,7 +945,7 @@ namespace Orbiters.Mixer.Editor
         private void OnKey(KeyDownEvent evt)
         {
             if (Renaming) return;
-            if (evt.target is VisualElement target && (target == searchField || searchField.Contains(target))) return;
+            if (InTextField(evt)) return;
             // The light's ball turns with the arrows while it has the focus.
             if (evt.target is OrbitSphere) return;
             int current = CursorIndex();
@@ -892,49 +956,141 @@ namespace Orbiters.Mixer.Editor
                 case KeyCode.UpArrow: Step(current, -1, evt.shiftKey); evt.StopPropagation(); break;
                 case KeyCode.Home: Step(-1, 1, evt.shiftKey); evt.StopPropagation(); break;
                 case KeyCode.End: Step(model.Count, -1, evt.shiftKey); evt.StopPropagation(); break;
+                // A page of rows, as Unity's Hierarchy: to the last (first) row on screen, then a screen further.
+                case KeyCode.PageDown: StepPage(current, 1, evt.shiftKey); evt.StopPropagation(); break;
+                case KeyCode.PageUp: StepPage(current, -1, evt.shiftKey); evt.StopPropagation(); break;
                 case KeyCode.RightArrow: if (current >= 0 && model[current].HasChildren) { if (!model[current].Expanded) model.SetExpanded(model[current].InstanceId, true, evt.altKey); else Step(current, 1, false); RebuildNow(); } evt.StopPropagation(); break;
                 case KeyCode.LeftArrow:
                     if (current >= 0) { if (model[current].Expanded && model[current].HasChildren) model.SetExpanded(model[current].InstanceId, false, evt.altKey); else { var parent = model[current].Object.transform.parent; if (parent != null) Selection.activeGameObject = parent.gameObject; } RebuildNow(); }
                     evt.StopPropagation(); break;
+                // F2 normally comes as Unity's Edit › Rename command (OnCommand); the key itself when nothing took it.
                 case KeyCode.F2: BeginRename(); evt.StopPropagation(); break;
                 case KeyCode.Return: case KeyCode.KeypadEnter: if (evt.target is Button) break; BeginRename(); evt.StopPropagation(); break;
                 // As Unity: Delete, or Cmd+Backspace on macOS; a plain Backspace deletes nothing.
                 case KeyCode.Delete: DeleteSelection(); evt.StopPropagation(); break;
                 case KeyCode.Backspace: if (evt.commandKey) { DeleteSelection(); evt.StopPropagation(); } break;
-                case KeyCode.F: if (!evt.ctrlKey) { if (BoneSubSelection.Bone != null) BoneSubSelection.Frame(); else SceneView.FrameLastActiveSceneView(); evt.StopPropagation(); } else { searchField.Q(TextField.textInputUssName)?.Focus(); evt.StopPropagation(); } break;
+                case KeyCode.F: if (!evt.ctrlKey) { Frame(evt.shiftKey); evt.StopPropagation(); } else { FocusSearch(); evt.StopPropagation(); } break;
                 case KeyCode.D: if (command) { Duplicate(); evt.StopPropagation(); } break;
-                case KeyCode.A: if (command) { Selection.instanceIDs = model.Rows.Where(r => r.Object != null).Select(r => r.InstanceId).ToArray(); RefreshRows(); evt.StopPropagation(); } break;
+                case KeyCode.A: if (command) { SelectAll(); evt.StopPropagation(); } break;
                 case KeyCode.Escape: ForgetCut(); Selection.activeObject = null; RefreshRows(); evt.StopPropagation(); break;
             }
         }
 
-        // Edit menu commands (and their shortcuts: Ctrl+C, Ctrl+X, Ctrl+V...) the hierarchy answers while it has the focus.
-        private static readonly HashSet<string> Commands = new HashSet<string> { "Find", "Duplicate", "Delete", "SoftDelete", "SelectAll", "Copy", "Cut", "Paste" };
+        /// <summary>
+        /// The Edit menu's commands the hierarchy answers while it has the focus, as Unity's Hierarchy does. Unity's Shortcut
+        /// Manager turns their keys (F2, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Shift+V, Ctrl+D, Delete, Ctrl+A, F, Shift+F, Ctrl+F, or
+        /// whatever the user bound them to) into these commands for the focused window, which then never sees the key.
+        /// </summary>
+        internal static readonly HashSet<string> Commands = new HashSet<string>
+        {
+            "Find", "Rename", "Duplicate", "Delete", "SoftDelete", "SelectAll", "DeselectAll", "InvertSelection", "SelectChildren",
+            "SelectPrefabRoot", "Copy", "Cut", "Paste", "PasteAsChild", "FrameSelected", "FrameSelectedWithLock",
+        };
 
         // The search field and a rename keep their own text commands (Ctrl+C copies text there, not objects).
         private bool InTextField(EventBase evt) =>
-            Renaming || (evt.target is VisualElement target && (target == searchField || searchField.Contains(target)));
+            Renaming || (evt.target is VisualElement target && (target == searchField || searchField.Contains(target) || target is TextField || target.GetFirstAncestorOfType<TextField>() != null));
 
         private void OnValidateCommand(ValidateCommandEvent evt)
         {
-            if (Commands.Contains(evt.commandName) && !InTextField(evt)) evt.StopPropagation();
+            if (!Commands.Contains(evt.commandName) || InTextField(evt)) return;
+            // Paste as Child needs one object to go under and something to paste (Unity greys the menu item otherwise).
+            if (evt.commandName == "PasteAsChild" && !UnityClipboard.CanPasteAsChild()) return;
+            evt.StopPropagation();
         }
 
         private void OnCommand(ExecuteCommandEvent evt)
         {
-            if (InTextField(evt)) return;
-            switch (evt.commandName)
+            if (InTextField(evt) || !RunCommand(evt.commandName)) return;
+            evt.StopPropagation();
+        }
+
+        /// <summary>Runs one of <see cref="Commands"/> as the hierarchy answers it; false when it is not one (tests).</summary>
+        internal bool RunCommand(string name)
+        {
+            switch (name)
             {
-                case "Find": searchField.Q(TextField.textInputUssName)?.Focus(); break;
+                case "Find": FocusSearch(); break;
+                case "Rename": BeginRename(); break;
                 case "Duplicate": Duplicate(); break;
                 case "Delete": case "SoftDelete": DeleteSelection(); break;
                 case "Copy": Copy(); break;
                 case "Cut": Cut(); break;
                 case "Paste": Paste(); break;
-                case "SelectAll": Selection.instanceIDs = model.Rows.Where(r => r.Object != null).Select(r => r.InstanceId).ToArray(); RefreshRows(); break;
-                default: return;
+                case "PasteAsChild": PasteAsChild(); break;
+                case "SelectAll": SelectAll(); break;
+                case "DeselectAll": Selection.objects = Array.Empty<Object>(); RefreshRows(); break;
+                case "InvertSelection": InvertSelection(); break;
+                case "SelectChildren": SelectChildren(); break;
+                case "SelectPrefabRoot": SelectPrefabRoots(); break;
+                case "FrameSelected": Frame(false); break;
+                case "FrameSelectedWithLock": Frame(true); break;
+                default: return false;
             }
-            evt.StopPropagation();
+            return true;
+        }
+
+        private void FocusSearch() => searchField.Q(TextField.textInputUssName)?.Focus();
+
+        // F frames the selection in the Scene view (a bone sub-selected in Weight Paint: the bone); Shift+F also keeps the
+        // view following it, as Unity's Hierarchy.
+        private void Frame(bool lockView)
+        {
+            if (!lockView && BoneSubSelection.Bone != null) { BoneSubSelection.Frame(); return; }
+            var view = SceneView.lastActiveSceneView;
+            if (view != null) view.FrameSelected(lockView);
+            else SceneView.FrameLastActiveSceneView();
+        }
+
+        // Every object row listed (folded branches' objects are not rows), as Unity's Hierarchy selects every visible item.
+        private void SelectAll()
+        {
+            Selection.instanceIDs = model.Rows.Where(r => r.Object != null).Select(r => r.InstanceId).ToArray();
+            RefreshRows();
+        }
+
+        // The listed object rows that are not selected; what is selected elsewhere (an asset) is let go, as Unity does.
+        private void InvertSelection()
+        {
+            Selection.instanceIDs = model.Rows.Where(r => r.Object != null && !Selection.Contains(r.InstanceId)).Select(r => r.InstanceId).ToArray();
+            RefreshRows();
+        }
+
+        // The selected objects and everything under them (Edit › Select Children).
+        private void SelectChildren()
+        {
+            var ids = new List<int>();
+            foreach (var go in Selection.gameObjects.Where(g => g != null && g.scene.IsValid()))
+                foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                    if (!ids.Contains(t.gameObject.GetInstanceID())) ids.Add(t.gameObject.GetInstanceID());
+            if (ids.Count == 0) return;
+            Selection.instanceIDs = ids.ToArray();
+            RefreshRows();
+        }
+
+        // The root of each selected object's outermost prefab instance (Edit › Select Prefab Root); others stay selected.
+        private void SelectPrefabRoots()
+        {
+            var ids = new List<int>();
+            foreach (var go in Selection.gameObjects.Where(g => g != null))
+            {
+                var root = PrefabUtility.IsPartOfPrefabInstance(go) ? PrefabUtility.GetOutermostPrefabInstanceRoot(go) : go;
+                if (root != null && !ids.Contains(root.GetInstanceID())) ids.Add(root.GetInstanceID());
+            }
+            if (ids.Count == 0) return;
+            Selection.instanceIDs = ids.ToArray();
+            RefreshRows();
+        }
+
+        private void StepPage(int from, int direction, bool extend)
+        {
+            int page = Mathf.Max(1, (int)Math.Floor(list.VisibleRows) - 1);
+            int index = from < 0 ? (direction > 0 ? -1 : model.Count) : from;
+            int target = Mathf.Clamp(index + direction * page, 0, model.Count - 1);
+            // Rows with a picture take several lines: a page counts rows, the list scrolls to the one reached.
+            while (target >= 0 && target < model.Count && model[target].Object == null) target += direction;
+            if (target < 0 || target >= model.Count) { Step(direction > 0 ? model.Count : -1, -direction, extend); return; }
+            Step(target - direction, direction, extend);
         }
 
         private void Step(int from, int direction, bool extend)
@@ -949,9 +1105,15 @@ namespace Orbiters.Mixer.Editor
         // The clicked row's object from a context menu, else the cursor's.
         private void BeginRename(GameObject go = null)
         {
-            if (go == null) { int index = CursorIndex(); go = index >= 0 ? model[index].Object : null; }
-            if (go == null || model.IndexOf(go.GetInstanceID()) < 0) return;
+            if (go == null) { int index = CursorIndex(); go = index >= 0 ? model[index].Object : Selection.activeGameObject; }
+            if (go == null || !go.scene.IsValid()) return;
+            // A selected object inside a folded branch is opened to and scrolled on screen first, as Unity's Hierarchy does.
+            if (model.IndexOf(go.GetInstanceID()) < 0 && !filter.Any) { model.Reveal(go); RebuildNow(); }
+            int shown = model.IndexOf(go.GetInstanceID());
+            if (shown < 0) return;
+            list.Reveal(shown);
             renamingId = go.GetInstanceID();
+            renameFocus = true;
             RefreshRows();
         }
 
@@ -975,123 +1137,147 @@ namespace Orbiters.Mixer.Editor
             root.Focus();
         }
 
+        /// <summary>
+        /// Deletes the selected objects as Unity's Hierarchy does (<see cref="Unsupported.DeleteGameObjectSelection"/>: one
+        /// Undo step, children with their parent, Unity's own answers for prefab instances' children and Prefab Mode's root).
+        /// </summary>
         internal void DeleteSelection()
         {
-            var objects = Selection.gameObjects.Where(g => g != null && g.scene.IsValid() && !IsStageRoot(g)).ToList();
+            var objects = Selection.gameObjects.Where(g => g != null && g.scene.IsValid()).ToList();
             if (objects.Count == 0) return;
-            // Children go with their parent: only the topmost are destroyed (destroying a child of one already gone throws).
             objects = objects.Where(g => !objects.Any(o => o != g && g.transform.IsChildOf(o.transform))).ToList();
             string what = objects.Count == 1 ? objects[0].name : objects.Count + " objects";
-            Undo.IncrementCurrentGroup();
-            Undo.SetCurrentGroupName("Delete " + what);
-            foreach (var go in objects) if (go != null) Undo.DestroyObjectImmediate(go);
-            toasts.Show("Deleted " + what);
+            Unsupported.DeleteGameObjectSelection();
+            int gone = objects.Count(g => g == null);
+            if (gone > 0) toasts.Show("Deleted " + (gone == objects.Count ? what : gone + " of " + objects.Count + " objects"));
             RebuildAfterEdit();
         }
 
-        private void Duplicate()
+        // Copy, Cut, Paste, Paste as Child and Duplicate are Unity's Hierarchy's own (UnityClipboard): the same pasteboard
+        // and cut as Unity's Hierarchy, its prefab rules and Undo steps.
+        internal void Duplicate()
         {
-            if (Selection.gameObjects.Length == 0) return;
-            Unsupported.DuplicateGameObjectsUsingPasteboard();
+            if (!Selection.gameObjects.Any(g => g != null && g.scene.IsValid())) return;
+            UnityClipboard.Duplicate();
             MarkEdited();
         }
 
         internal void Copy()
         {
-            if (Selection.gameObjects.Length == 0) return;
-            Unsupported.CopyGameObjectsToPasteboard();
-            ForgetCut();
+            if (!Selection.gameObjects.Any(g => g != null && g.scene.IsValid())) return;
+            UnityClipboard.Copy();
+            RefreshRows();
         }
 
         /// <summary>
-        /// Cut keeps the objects where they are, dimmed, until a Paste moves them (beside the selected object, or under the
-        /// clicked one with Paste as Child): a move keeps every reference to them, where a copy would break those. They go
-        /// to Unity's pasteboard too, for a paste in another window (a copy there).
+        /// Cut keeps the objects where they are, dimmed, until a Paste (here or in Unity's Hierarchy) moves them: a move keeps
+        /// every reference to them (bones, PhysBones, constraints, other tools' fields), where a copy would break those.
         /// </summary>
         internal void Cut()
         {
             var objects = Selection.gameObjects.Where(g => g != null && g.scene.IsValid() && !IsStageRoot(g)).ToList();
             if (objects.Count == 0) return;
-            Unsupported.CopyGameObjectsToPasteboard();
-            SessionState.SetString(CutKey, string.Join(",", objects.Select(g => g.GetInstanceID())));
-            toasts.Show("Cut " + (objects.Count == 1 ? objects[0].name : objects.Count + " objects") + ": Paste moves " + (objects.Count == 1 ? "it" : "them") + ".");
+            UnityClipboard.Cut();
+            if (UnityClipboard.HasCut) toasts.Show("Cut " + (objects.Count == 1 ? objects[0].name : objects.Count + " objects") + ": Paste moves " + (objects.Count == 1 ? "it" : "them") + ".");
+            cutShown = UnityClipboard.HasCut;
             RefreshRows();
+        }
+
+        /// <summary>Moves what was cut beside the selected object, else pastes the copied objects there (Unity's Paste).</summary>
+        internal void Paste()
+        {
+            UnityClipboard.Paste();
+            MarkEdited();
         }
 
         /// <summary>
-        /// Moves what Cut took beside the selected object (under <paramref name="asChildOf"/> when given; at the active
-        /// scene's root with nothing selected); without a cut, pastes Unity's pasteboard (copies), under
-        /// <paramref name="asChildOf"/> when given.
+        /// Paste as Child: under <paramref name="parent"/> (a context menu's row; else the selected object), as Unity's Paste
+        /// as Child does for the selected object.
         /// </summary>
-        internal void Paste(GameObject asChildOf = null)
+        internal void PasteAsChild(GameObject parent = null)
         {
-            var cut = CutObjects();
-            if (cut.Count == 0)
-            {
-                Unsupported.PasteGameObjectsFromPasteboard();
-                if (asChildOf != null && asChildOf.scene.IsValid())
-                    foreach (var pasted in Selection.gameObjects.Where(g => g != null && g.scene.IsValid() && g != asChildOf))
-                        Undo.SetTransformParent(pasted.transform, asChildOf.transform, "Paste " + pasted.name);
-                MarkEdited();
-                return;
-            }
-            var anchor = asChildOf != null ? asChildOf : SceneParent();
-            // Pasted onto what was cut, or inside it: nowhere to go yet.
-            if (anchor != null && cut.Any(c => anchor.transform.IsChildOf(c.transform)))
-            {
-                toasts.Show("Select where " + (cut.Count == 1 ? cut[0].name + " goes" : "they go") + " first: Paste moves what was cut there.", true);
-                return;
-            }
-            ForgetCut();
-            HierarchyRow target;
-            DropZone zone;
-            if (anchor != null) { target = new HierarchyRow { Object = anchor, Scene = anchor.scene, InstanceId = anchor.GetInstanceID() }; zone = asChildOf != null ? DropZone.Onto : DropZone.Below; }
-            else
-            {
-                var stage = PrefabStageUtility.GetCurrentPrefabStage();
-                var scene = stage != null ? stage.scene : SceneManager.GetActiveScene();
-                target = new HierarchyRow { IsScene = true, Scene = scene, InstanceId = scene.handle };
-                zone = DropZone.Onto;
-            }
-            Move(cut, target, zone);
-            Selection.objects = cut.Where(g => g != null).ToArray();
+            if (parent != null && Selection.activeGameObject != parent) Selection.activeGameObject = parent;
+            if (!UnityClipboard.CanPasteAsChild()) return;
+            UnityClipboard.PasteAsChild();
+            if (parent != null) model.SetExpanded(parent.GetInstanceID(), true);
+            MarkEdited();
         }
 
-        // What Cut took that is still in a scene.
-        private static List<GameObject> CutObjects()
-        {
-            var objects = new List<GameObject>();
-            foreach (string part in SessionState.GetString(CutKey, "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
-                if (int.TryParse(part, out int id) && EditorUtility.InstanceIDToObject(id) is GameObject go && go != null && go.scene.IsValid()) objects.Add(go);
-            return objects;
-        }
+        // Whether a row shows as cut (Unity's cut, whichever Hierarchy made it).
+        private static bool IsCut(GameObject go) => UnityClipboard.IsCut(go);
 
-        // What Cut took, parsed once per value of the session key (read per row bind).
-        private static string cutText;
-        private static readonly HashSet<int> cutIds = new HashSet<int>();
+        internal static bool HasCut => UnityClipboard.HasCut;
 
-        private static bool IsCut(int instanceId)
-        {
-            string cut = SessionState.GetString(CutKey, "");
-            if (!ReferenceEquals(cut, cutText) && cut != cutText)
-            {
-                cutText = cut;
-                cutIds.Clear();
-                foreach (string part in cut.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
-                    if (int.TryParse(part, out int id)) cutIds.Add(id);
-            }
-            return cutIds.Contains(instanceId);
-        }
-
-
-        internal static bool HasCut => CutObjects().Count > 0;
+        // Whether the rows were last bound with something cut: a cut or paste in Unity's Hierarchy changes it too.
+        [NonSerialized] private bool cutShown;
 
         private void ForgetCut()
         {
-            if (SessionState.GetString(CutKey, "").Length == 0) return;
-            SessionState.EraseString(CutKey);
+            if (!UnityClipboard.HasCut) return;
+            UnityClipboard.ForgetCut();
+            cutShown = false;
             RefreshRows();
         }
+
+        // ---- New objects from Unity's GameObject menu ----------------------------------------------------------------
+
+        // Unity's "rename new objects" setting (on by default), which its Hierarchy reads when the GameObject menu made one.
+        private static readonly System.Reflection.FieldInfo RenameNewObjectsField = typeof(EditorWindow).Assembly
+            .GetType("UnityEditor.SceneHierarchyWindow")?.GetField("s_EnterRenameModeForNewGO", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+
+        /// <summary>Whether Unity's Hierarchy would rename an object its GameObject menu just made (Unity's setting).</summary>
+        internal static bool RenamesNewObjects =>
+            RenameNewObjectsField?.GetValue(null) is object saved && saved.GetType().GetProperty("value")?.GetValue(saved) is bool on && on;
+
+        // The Mixer Hierarchy the user was last in: the one a new object's rename opens in, as Unity's last used Hierarchy.
+        private static MixerHierarchyWindow lastFocused;
+        private void OnFocus()
+        {
+            lastFocused = this;
+            // Unity's menu commands (Ctrl+C, Ctrl+V, Ctrl+D... as the Shortcut Manager sends them) reach a UIToolkit window only
+            // through an element that has the focus: with nothing focused inside (a window just opened, or focused from its
+            // tab) they would be lost. Also once Unity has given back the element focused before, if any.
+            HoldKeyboard();
+            root?.schedule.Execute(HoldKeyboard);
+        }
+
+        private void HoldKeyboard()
+        {
+            if (root?.panel == null || focusedWindow != this) return;
+            if (root.panel.focusController.focusedElement == null) root.Focus();
+        }
+
+        /// <summary>
+        /// Unity's GameObject menu (Create Empty, Ctrl+Shift+N, Alt+Shift+N, a light, a cube...) asks the last used Hierarchy
+        /// to show the object it made and, with Unity's setting on, to rename it at once. With this window in the place of
+        /// Unity's Hierarchy that request reaches no window, so it is answered here: one new object, selected, under the Undo
+        /// step Unity's menu gives it ("Create " and its name), and no Unity Hierarchy open to take it.
+        /// </summary>
+        private void OnObjectsCreated(ref ObjectChangeEventStream stream)
+        {
+            int created = 0, id = 0;
+            for (int i = 0; i < stream.length && created < 2; i++)
+            {
+                if (stream.GetEventType(i) != ObjectChangeKind.CreateGameObjectHierarchy) continue;
+                stream.GetCreateGameObjectHierarchyEvent(i, out var data);
+                id = data.instanceId;
+                created++;
+            }
+            if (created != 1 || !built || renamingId != 0 || !RenamesNewObjects) return;
+            if (lastFocused != null && lastFocused != this) return;
+            var go = EditorUtility.InstanceIDToObject(id) as GameObject;
+            if (go == null || Selection.activeGameObject != go || Undo.GetCurrentGroupName() != "Create " + go.name) return;
+            if (UnityHierarchyOpen()) return;
+            // The object's own change events reach the rows a moment later: they are read again now, so its row is there.
+            model.Reveal(go);
+            RebuildAfterEdit();
+            BeginRename(go);
+        }
+
+        private static readonly Type UnityHierarchyType = typeof(EditorWindow).Assembly.GetType("UnityEditor.SceneHierarchyWindow");
+
+        // A Unity Hierarchy the user opened (Mixer's hidden stand-in is no window): it renames Unity's new objects itself.
+        internal static bool UnityHierarchyOpen() => UnityHierarchyType != null && Resources.FindObjectsOfTypeAll(UnityHierarchyType).Any(w => w != null && !UnityWindowHooks.IsListener(w));
 
         private void CreateEmpty(bool asChild, GameObject clicked = null)
         {

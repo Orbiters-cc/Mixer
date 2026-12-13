@@ -6,6 +6,28 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.3 — 2026-12-13
+
+- **Hierarchy: Unity's shortcuts work as in Unity's Hierarchy.** F2, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Shift+V, Ctrl+D,
+  Delete, Ctrl+A, Shift+D, Ctrl+I, Shift+C, Ctrl+Shift+R, F, Shift+F and Ctrl+F now answer whenever the window has the
+  keyboard, including when it was just opened or clicked on its tab and right after a rename or a search, and follow
+  your own bindings from Unity's Shortcut Manager. Copy, cut, paste, duplicate and delete are Unity's own: one Undo step
+  each, the clipboard shared with Unity's Hierarchy and Scene view, Unity's rules for prefab instances. Nothing reaches
+  the objects while a name or the search is being typed. Page Up and Page Down move a page.
+- **Hierarchy: dragging a row no longer changes the selection.** As in Unity's Hierarchy, a click selects when the
+  button is released; a drag carries the row (or the selection it is part of) and leaves the selection and the
+  Inspector as they are, so a row can be dropped into an Inspector field without locking the Inspector. Objects moved
+  within the Hierarchy are selected after the drop, as in Unity.
+- **Hierarchy: a click on a component's icon switches the component on or off.** Hovering an icon names the component
+  and says what a click does; a switched-off component's icon carries a small red cross. One Undo step per click, the
+  scene marked changed, and an override on prefab instances. With the row part of a selection of several objects, the
+  click switches the same component on every selected object that has one. Components without an on/off state
+  (Transform, Rigidbody, Mesh Filter) show their name only. The icons follow changes made in the Inspector, by Undo
+  and in Play mode. Past four icons, "+N" lists the others, each switchable from the list.
+- **Hierarchy: objects made from Unity's GameObject menu open their name for typing** (Create Empty, Ctrl+Shift+N,
+  Alt+Shift+N, a cube...), as Unity's Hierarchy does with its "rename new objects" setting on.
+- Tests: `MixerHierarchyReflexTests`, `MixerHierarchyRootCauseTests`.
+
 ## 0.3.2 — 2026-12-03
 
 - **Project: a filter shows where the matches are.** With a type or label filter on, a folder holding no match anywhere
@@ -550,9 +572,14 @@ arrives as a collection `Unity: <scene>`; skinned meshes get an armature built f
 ## Mixer Hierarchy
 
 Tools, Orbiters, Mixer Hierarchy, or in place of Unity's Hierarchy. Ctrl+F searches (`t:Light`, `c:Rigidbody` by
-type), the Filter menu in the search field filters by kind, arrows move, F2 renames, Delete deletes, Ctrl+D duplicates,
-Alt+click opens or closes a branch with everything under it, double-click frames the object. Drag rows to reparent or
-reorder, drop prefabs from the Project. The eye and lock at the right switch the Scene view visibility and picking.
+type), the Filter menu in the search field filters by kind, arrows and Page Up/Down move. Unity's Edit shortcuts work
+as in Unity's Hierarchy, through Unity's own commands (your Shortcut Manager bindings apply): F2 renames, Ctrl+C,
+Ctrl+X, Ctrl+V, Ctrl+Shift+V copy, cut and paste, Ctrl+D duplicates, Delete deletes, Ctrl+A, Shift+D, Ctrl+I,
+Shift+C and Ctrl+Shift+R select, F frames. Alt+click opens or closes a branch with everything under it, double-click
+frames the object. A click selects on release; drag rows to reparent or reorder, or into an Inspector field (the
+selection stays), and drop prefabs from the Project. A click on a component's icon switches it on or off (a red cross
+marks it off; with the row part of a selection, on every selected object). The eye and lock at the right switch the
+Scene view visibility and picking.
 With Blender dots on (window menu), the dot before each object is its Blender state: green in the Blender project,
 grey kept out, violet being edited in Blender, hollow when Blender is not linked.
 

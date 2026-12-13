@@ -61,15 +61,15 @@ namespace Orbiters.Mixer.Editor.Tests
             var skin = holder.AddComponent<SkinnedMeshRenderer>();
             skin.rootBone = cube;
             var window = OpenHidden();
-            string cutBefore = SessionState.GetString("Orbiters.Mixer.Hierarchy.Cut", "");
             try
             {
                 Selection.activeGameObject = moving;
                 window.Cut();
                 Assert.That(moving != null && moving.transform.parent == root.transform, Is.True, "Cut leaves the object where it is");
+                Assert.That(UnityClipboard.IsCut(moving), Is.True, "Unity's own cut holds it (a Paste in Unity's Hierarchy would move it too)");
                 Selection.activeGameObject = destination;
                 Undo.IncrementCurrentGroup();
-                window.Paste(destination);
+                window.PasteAsChild(destination);
                 Assert.That(moving.transform.parent, Is.SameAs(destination.transform), "Paste as Child moves it under the clicked object");
                 Assert.That(skin.rootBone, Is.SameAs(cube), "what pointed at it still does: the same objects, not copies");
                 Assert.That(root.GetComponentsInChildren<Transform>(true).Count(t => t.name == "Child 0"), Is.EqualTo(1), "no copy was made");
@@ -78,7 +78,7 @@ namespace Orbiters.Mixer.Editor.Tests
             }
             finally
             {
-                SessionState.SetString("Orbiters.Mixer.Hierarchy.Cut", cutBefore);
+                UnityClipboard.ForgetCut();
                 window.Close();
             }
         }
@@ -118,6 +118,12 @@ namespace Orbiters.Mixer.Editor.Tests
         {
             var down = new Event { type = EventType.MouseDown, mousePosition = element.worldBound.center, button = 0, clickCount = 1, modifiers = modifiers };
             using (var evt = PointerDownEvent.GetPooled(down)) { evt.target = element; window.rootVisualElement.panel.visualTree.SendEvent(evt); }
+        }
+
+        private static void Release(MixerHierarchyWindow window, VisualElement element, EventModifiers modifiers = EventModifiers.None)
+        {
+            var up = new Event { type = EventType.MouseUp, mousePosition = element.worldBound.center, button = 0, clickCount = 1, modifiers = modifiers };
+            using (var evt = PointerUpEvent.GetPooled(up)) { evt.target = element; window.rootVisualElement.panel.visualTree.SendEvent(evt); }
         }
 
         [Test]
@@ -200,13 +206,18 @@ namespace Orbiters.Mixer.Editor.Tests
             try
             {
                 window.RevealObject(root);
+                // The release selects the row under the pointer: the fixture's root on screen, as a row clicked is.
+                ScrollToTop(window, root);
                 Repaint(window);
                 var rows = window.rootVisualElement.Query(className: "mxh-row").ToList().Where(r => r.resolvedStyle.display != DisplayStyle.None).ToList();
                 Assert.That(rows.Count, Is.GreaterThan(1), "rows are on screen");
                 var row = RowNamed(window, "MixerHierarchyFixture");
                 Assert.That(row, Is.Not.Null, "the fixture root shows");
+                Selection.objects = new Object[0];
                 Press(window, row);
-                Assert.That(Selection.activeGameObject, Is.SameAs(root), "a click selects the object");
+                Assert.That(Selection.activeGameObject, Is.Null, "the press alone selects nothing yet (it may start a drag)");
+                Release(window, row);
+                Assert.That(Selection.activeGameObject, Is.SameAs(root), "a click (press and release on the row) selects the object");
             }
             finally
             {
