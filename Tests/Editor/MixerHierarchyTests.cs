@@ -588,16 +588,260 @@ namespace Orbiters.Mixer.Editor.Tests
             }
         }
 
-        // A tool that has a newer version for one object (as My Avatar for a gallery item).
+        // A tool that has a newer version for one object (as My Avatar for a gallery item). OnStart is what its Start does
+        // (by default the update runs); the state fields are what it answers afterwards.
         private sealed class UpdateFor : Orbiters.Toolkit.Editor.IAvatarObjectUpdates
         {
             public GameObject Item;
             public int Started;
-            public bool Running;
+            public bool Running, Failed, Waiting;
+            public string Reason, Status;
+            public System.Action<UpdateFor> OnStart = t => t.Running = true;
             public Orbiters.Toolkit.Editor.AvatarObjectUpdate UpdateOf(GameObject go) => go != Item ? null : new Orbiters.Toolkit.Editor.AvatarObjectUpdate
             {
-                Name = go.name, From = "1.0.1", To = "1.0.2", Running = Running, Start = () => { Started++; Running = true; },
+                Name = go.name, From = "1.0.1", To = "1.0.2", Running = Running, Failed = Failed, Waiting = Waiting, Reason = Reason, Status = Status,
+                Start = () => { Started++; OnStart(this); },
             };
+        }
+
+        private static readonly System.Reflection.MethodInfo RebuildNowMethod =
+            typeof(MixerHierarchyWindow).GetMethod("RebuildNow", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+        // The tool says its answers changed (as My Avatar does when a job moves on): the rows are listed and bound again
+        // without the burst throttle's wait.
+        private static void ToolChanged(MixerHierarchyWindow window)
+        {
+            Orbiters.Toolkit.Editor.AvatarObjectTools.NotifyChanged();
+            RebuildNowMethod.Invoke(window, null);
+            Repaint(window);
+        }
+
+        private Button ShowUpdateChip(MixerHierarchyWindow window, GameObject item)
+        {
+            window.RevealObject(item);
+            Repaint(window);
+            ScrollToTop(window, root);
+            Repaint(window);
+            return RowNamed(window, item.name).Q<Button>(className: "mxh-row__update");
+        }
+
+        private static string ChipText(Button chip) => chip.Q<Label>(className: "mx-button__label").text;
+
+        private static string ChipAction(Button chip)
+        {
+            var action = chip.Q<Label>(className: "mxh-update__action");
+            return action.resolvedStyle.display == DisplayStyle.None ? null : action.text;
+        }
+
+        [Test]
+        public void AStoppedUpdateSaysWhyAndWhatAClickDoes()
+        {
+            Orbiters.Toolkit.Editor.AvatarObjectUpdate U(bool failed, bool waiting, string reason, string status = "the whole detail") =>
+                new Orbiters.Toolkit.Editor.AvatarObjectUpdate { Name = "N4N0", From = "0.5.20", To = "0.5.22", Failed = failed, Waiting = waiting, Reason = reason, Status = status };
+
+            var blocked = MixerHierarchyWindow.ChipOf(U(true, true, "Orbiters Toolkit blocked", "No version satisfies every package that needs it"));
+            Assert.That(blocked.Text, Is.EqualTo("Orbiters Toolkit blocked"), "the short reason, on the chip");
+            Assert.That(blocked.Action, Is.EqualTo("Details"), "a click reopens its question");
+            Assert.That(blocked.Error, Is.True);
+            StringAssert.Contains("No version satisfies every package that needs it", blocked.Tooltip, "the full detail in the tooltip");
+            StringAssert.Contains("0.5.22", blocked.Tooltip);
+
+            var question = MixerHierarchyWindow.ChipOf(U(false, true, null));
+            Assert.That(question.Text, Is.Not.EqualTo("Updating…"), "a question waiting is not work under way");
+            Assert.That(question.Action, Is.EqualTo("Answer"));
+            Assert.That(question.Error, Is.False);
+
+            var failed = MixerHierarchyWindow.ChipOf(U(true, false, null, "The download timed out"));
+            Assert.That(failed.Text, Is.EqualTo("Update failed"), "a failure without a reason still says it failed");
+            Assert.That(failed.Action, Is.EqualTo("Retry"));
+            StringAssert.Contains("The download timed out", failed.Tooltip);
+            Assert.That(MixerHierarchyWindow.ChipOf(U(true, false, "Download failed")).Text, Is.EqualTo("Download failed"));
+            Assert.That(MixerHierarchyWindow.ChipOf(U(true, false, null), customBase: true).Text, Is.EqualTo("Base update failed"));
+
+            var running = MixerHierarchyWindow.ChipOf(new Orbiters.Toolkit.Editor.AvatarObjectUpdate { Name = "N4N0", To = "0.5.22", Running = true, Status = "Downloading 40 %" });
+            Assert.That(running.Text, Is.EqualTo("Updating…"));
+            Assert.That(running.Action, Is.Null);
+            Assert.That(running.Tooltip, Is.EqualTo("Downloading 40 %"));
+            Assert.That(MixerHierarchyWindow.ChipOf(U(false, false, null)).Text, Is.EqualTo("Update"));
+            Assert.That(MixerHierarchyWindow.ChipOf(U(false, false, null), customBase: true).Text, Is.EqualTo("Update base"));
+        }
+
+        // The owner's case: Update opened a question that a package blocks. The chip says so at once instead of "Updating…".
+        [Test]
+        public void AnUpdateBlockedAtThePressShowsItsReasonAndReopensItsQuestion()
+        {
+            var item = root.transform.GetChild(0).gameObject;
+            var tool = new UpdateFor { Item = item };
+            tool.OnStart = t => { t.Waiting = t.Failed = true; t.Reason = "Orbiters Toolkit blocked"; t.Status = "No version satisfies every package that needs it"; };
+            Orbiters.Toolkit.Editor.AvatarObjectTools.RegisterUpdates(tool);
+            var window = OpenHidden();
+            try
+            {
+                var chip = ShowUpdateChip(window, item);
+                Click(window, chip.worldBound.center);
+                Assert.That(tool.Started, Is.EqualTo(1));
+                Assert.That(ChipText(chip), Is.EqualTo("Orbiters Toolkit blocked"), "the reason shows at once, not Updating…");
+                Assert.That(ChipAction(chip), Is.EqualTo("Details"));
+                Assert.That(chip.enabledSelf, Is.True, "a click reopens the question");
+                Assert.That(chip.ClassListContains("mx-button--danger"), Is.True, "shown as an error");
+                StringAssert.Contains("No version satisfies", chip.tooltip);
+                ToolChanged(window);
+                chip = RowNamed(window, item.name).Q<Button>(className: "mxh-row__update");
+                Assert.That(ChipText(chip), Is.EqualTo("Orbiters Toolkit blocked"), "the rebuilt row reads the same state");
+                Click(window, chip.worldBound.center);
+                Assert.That(tool.Started, Is.EqualTo(2), "a click on the stopped chip reaches the tool again");
+            }
+            finally
+            {
+                Orbiters.Toolkit.Editor.AvatarObjectTools.UnregisterUpdates(tool);
+                window.Close();
+            }
+        }
+
+        // Start that does nothing, or throws: the chip never stays on "Updating…".
+        [Test]
+        public void AStartThatDoesNothingOrThrowsLeavesNoUpdatingBehind()
+        {
+            var item = root.transform.GetChild(0).gameObject;
+            var tool = new UpdateFor { Item = item, OnStart = t => { } };
+            Orbiters.Toolkit.Editor.AvatarObjectTools.RegisterUpdates(tool);
+            var window = OpenHidden();
+            try
+            {
+                var chip = ShowUpdateChip(window, item);
+                Click(window, chip.worldBound.center);
+                Assert.That(tool.Started, Is.EqualTo(1));
+                Assert.That(ChipText(chip), Is.EqualTo("Update"), "nothing started: the chip says Update again");
+                Assert.That(chip.enabledSelf, Is.True);
+
+                tool.OnStart = t => throw new System.InvalidOperationException("no network");
+                LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("no network"));
+                Click(window, chip.worldBound.center);
+                Assert.That(tool.Started, Is.EqualTo(2));
+                Assert.That(ChipText(chip), Is.EqualTo("Update"), "the exception leaves no Updating… behind");
+                Assert.That(chip.enabledSelf, Is.True, "and the chip can be pressed again");
+            }
+            finally
+            {
+                Orbiters.Toolkit.Editor.AvatarObjectTools.UnregisterUpdates(tool);
+                window.Close();
+            }
+        }
+
+        // The tool's state moves on while the rows stay: a new reason in the same stage, a retry that fails again, a cancel.
+        [Test]
+        public void TheChipFollowsTheToolThroughSameStageChangesAndCancel()
+        {
+            var item = root.transform.GetChild(0).gameObject;
+            var tool = new UpdateFor { Item = item, Failed = true, Reason = "Download failed", Status = "timed out" };
+            Orbiters.Toolkit.Editor.AvatarObjectTools.RegisterUpdates(tool);
+            var window = OpenHidden();
+            try
+            {
+                var chip = ShowUpdateChip(window, item);
+                Assert.That(ChipText(chip), Is.EqualTo("Download failed"));
+                Assert.That(ChipAction(chip), Is.EqualTo("Retry"));
+
+                // Failed to failed, another reason: the cached row reads it again.
+                tool.Reason = "Update failed"; tool.Status = "the archive is damaged";
+                ToolChanged(window);
+                chip = RowNamed(window, item.name).Q<Button>(className: "mxh-row__update");
+                Assert.That(ChipText(chip), Is.EqualTo("Update failed"));
+                StringAssert.Contains("the archive is damaged", chip.tooltip);
+
+                // Retry runs, then the tool asks a question (waiting for an answer, no error).
+                Click(window, chip.worldBound.center);
+                Assert.That(ChipText(chip), Is.EqualTo("Updating…"));
+                Assert.That(chip.enabledSelf, Is.False);
+                tool.Running = false; tool.Failed = false; tool.Waiting = true; tool.Reason = null; tool.Status = "Replace Ultipaw's outfit?";
+                ToolChanged(window);
+                chip = RowNamed(window, item.name).Q<Button>(className: "mxh-row__update");
+                Assert.That(ChipAction(chip), Is.EqualTo("Answer"));
+                Assert.That(chip.enabledSelf, Is.True);
+                Assert.That(chip.ClassListContains("mx-button--danger"), Is.False, "a question is not an error");
+
+                // Cancel: back to a plain Update, nothing of the stopped look left.
+                tool.Waiting = false; tool.Status = null;
+                ToolChanged(window);
+                chip = RowNamed(window, item.name).Q<Button>(className: "mxh-row__update");
+                Assert.That(ChipText(chip), Is.EqualTo("Update"));
+                Assert.That(ChipAction(chip), Is.Null);
+                Assert.That(chip.ClassListContains("mxh-update--stopped"), Is.False);
+                Assert.That(chip.ClassListContains("mx-button--accent"), Is.True);
+                Assert.That(chip.enabledSelf, Is.True);
+            }
+            finally
+            {
+                Orbiters.Toolkit.Editor.AvatarObjectTools.UnregisterUpdates(tool);
+                window.Close();
+            }
+        }
+
+        // Not a check: pictures of the chips for a review. Run explicitly with MIXER_CHIP_CAPTURE set to a folder; it writes
+        // update-chips-420.png and update-chips-240.png (a blocked package, a question waiting, a failed download).
+        [Test, Explicit]
+        public void CaptureUpdateChips()
+        {
+            string folder = System.Environment.GetEnvironmentVariable("MIXER_CHIP_CAPTURE");
+            if (string.IsNullOrEmpty(folder)) Assert.Ignore("Set MIXER_CHIP_CAPTURE to a folder");
+            System.IO.Directory.CreateDirectory(folder);
+            var tools = new[]
+            {
+                new UpdateFor { Item = root.transform.GetChild(0).gameObject, Failed = true, Waiting = true, Reason = "Orbiters Toolkit blocked", Status = "No version satisfies every package that needs it: N4N0 (>=0.5.22), My Avatar 0.11.5 (installed) (>=0.5.12 <0.6.0)" },
+                new UpdateFor { Item = root.transform.GetChild(2).gameObject, Waiting = true, Status = "Replace the outfit?" },
+                new UpdateFor { Item = root.transform.GetChild(0).GetChild(0).gameObject, Failed = true, Reason = "Download failed", Status = "The connection timed out" },
+            };
+            foreach (var tool in tools) Orbiters.Toolkit.Editor.AvatarObjectTools.RegisterUpdates(tool);
+            var window = ScriptableObject.CreateInstance<MixerHierarchyWindow>();
+            try
+            {
+                window.Show();
+                foreach (int width in new[] { 420, 240 })
+                {
+                    window.position = new Rect(80, 120, width, 360);
+                    foreach (var tool in tools) window.RevealObject(tool.Item);
+                    ToolChanged(window);
+                    ScrollToTop(window, root);
+                    Repaint(window);
+                    var pixels = UnityEditorInternal.InternalEditorUtility.ReadScreenPixel(window.position.position, width, 360);
+                    var texture = new Texture2D(width, 360, TextureFormat.RGBA32, false);
+                    texture.SetPixels(pixels);
+                    texture.Apply();
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "update-chips-" + width + ".png"), texture.EncodeToPNG());
+                    Object.DestroyImmediate(texture);
+                }
+            }
+            finally
+            {
+                foreach (var tool in tools) Orbiters.Toolkit.Editor.AvatarObjectTools.UnregisterUpdates(tool);
+                window.Close();
+            }
+        }
+
+        // A narrow hierarchy: the stopped chip keeps its action inside the row; its reason shortens.
+        [Test]
+        public void ANarrowHierarchyKeepsTheStoppedChipsAction()
+        {
+            var item = root.transform.GetChild(0).gameObject;
+            var tool = new UpdateFor { Item = item, Failed = true, Waiting = true, Reason = "Orbiters Toolkit blocked and a longer reason than fits" };
+            Orbiters.Toolkit.Editor.AvatarObjectTools.RegisterUpdates(tool);
+            var window = OpenHidden();
+            try
+            {
+                window.position = new Rect(-32000, -32000, 230, 600);
+                var chip = ShowUpdateChip(window, item);
+                Repaint(window);
+                var row = RowNamed(window, item.name);
+                var action = chip.Q<Label>(className: "mxh-update__action");
+                Assert.That(action.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                Assert.That(action.worldBound.width, Is.GreaterThan(10f), "the action keeps its width");
+                Assert.That(action.worldBound.xMax, Is.LessThanOrEqualTo(row.worldBound.xMax + 0.5f), "and stays inside the row");
+            }
+            finally
+            {
+                Orbiters.Toolkit.Editor.AvatarObjectTools.UnregisterUpdates(tool);
+                window.Close();
+            }
         }
 
         [Test]

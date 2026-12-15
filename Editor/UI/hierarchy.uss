@@ -139,6 +139,14 @@
 /* Update for the avatar's custom base: beside its name, smaller. */
 .mxh-avatar__update { height: 15px; min-height: 15px; margin: 0 0 0 4px; padding: 0 7px; border-radius: 7px; flex-shrink: 0; }
 .mxh-avatar__update .mx-button__label { font-size: 9px; }
+/* A stopped update (blocked, waiting for an answer, failed): its reason, then what a click does. When the line is narrow
+   the reason shortens and the action stays; the tooltip holds the whole detail. */
+.mxh-update__action { margin: 0 0 0 5px; padding: 0 0 0 5px; border-left-width: 1px; border-color: rgba(255, 255, 255, 0.18); font-size: 10px; -unity-font-style: bold; white-space: nowrap; flex-shrink: 0; }
+.mxh-avatar__update .mxh-update__action { font-size: 9px; }
+.mx-button--accent .mxh-update__action { color: var(--mixer-accent-text); }
+.mx-button--danger .mxh-update__action { color: #ff8f93; }
+.mxh-update--stopped { flex-shrink: 1; min-width: 72px; overflow: hidden; }
+.mxh-update--stopped .mx-button__label { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; -unity-text-align: middle-left; }
 .mxh-root--compact .mxh-row__active { width: 11px; height: 11px; min-width: 11px; }
 
 /* A VRChat avatar's row: three lines, a larger picture with VRChat's logo on it, the drop field as tall. */

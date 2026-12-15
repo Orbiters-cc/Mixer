@@ -124,48 +124,103 @@ namespace Orbiters.Mixer.Editor
             return line;
         }
 
-        // Update: the tool's own update starts at the press (with its questions and progress), the pill saying so at once;
-        // then the row follows what the tool reports. The tool is asked again at the press: an update done elsewhere since
-        // the rows were made (or one already under way) starts nothing, and the pill goes with the next rebuild.
+        // Update: the tool's own update starts at the press (with its questions and progress). The tool is asked again
+        // right after Start, whatever Start did (ran, opened a question, did nothing, threw): the chip shows what the tool
+        // says then, never a stale "Updating…", and the rows read it again at the next rebuild. An update done elsewhere
+        // since the rows were made (or one already under way) starts nothing, and the chip goes with the next rebuild.
         private Button MakeUpdatePill(VisualElement row, string className)
         {
+            bool customBase = className == "mxh-avatar__update";
             Button pill = null;
             pill = MixerUi.Pill("Update", () =>
             {
                 var r = RowOf(row);
                 var update = r?.Object != null ? AvatarObjectTools.UpdateOf(r.Object) : null;
-                if (r != null) r.Update = update;
-                if (update?.Start == null || update.Running)
+                if (update?.Start != null && !update.Running)
                 {
-                    // Nothing newer any more: the pill goes now, the row with the next rebuild.
-                    if (update == null) MixerUi.Show(pill, false);
-                    model.ToolsChanged(); MarkChanged();
-                    return;
+                    try { update.Start(); }
+                    catch (System.Exception e)
+                    {
+                        Debug.LogException(e);
+                        toasts?.Show("The update could not start: " + e.Message, true);
+                    }
+                    update = r.Object != null ? AvatarObjectTools.UpdateOf(r.Object) : null;
                 }
-                MixerUi.SetPillText(pill, "Updating…");
-                pill.SetEnabled(false);
-                update.Start();
+                if (r != null) r.Update = update;
+                BindUpdate(pill, update, customBase);
+                model.ToolsChanged(); MarkChanged();
             }, "accent");
             pill.AddToClassList("mxh-update");
             pill.AddToClassList(className);
+            // A stopped update's chip: its reason (shortened when narrow) then what a click does, always shown.
+            var action = MixerUi.Text("", "mxh-update__action");
+            MixerUi.Show(action, false);
+            pill.Add(action);
             pill.RegisterCallback<PointerDownEvent>(evt => evt.StopPropagation(), TrickleDown.TrickleDown);
             return pill;
         }
 
+        /// <summary>What an update chip says: its text, the action a click takes (null when it is only "Update" or under
+        /// way), its tooltip with the tool's full detail, and whether it shows as an error.</summary>
+        internal struct UpdateChip
+        {
+            public string Text, Action, Tooltip;
+            public bool Error, Stopped;
+        }
+
+        internal static UpdateChip ChipOf(AvatarObjectUpdate update, bool customBase = false)
+        {
+            string name = string.IsNullOrEmpty(update.Name) ? customBase ? "the custom base" : "it" : update.Name;
+            string what = customBase && !name.StartsWith("the custom base", System.StringComparison.Ordinal) ? "the custom base " + name : name;
+            string to = string.IsNullOrEmpty(update.To) ? "" : " to " + update.To;
+            string detail = string.IsNullOrEmpty(update.Status) ? "" : "\n" + update.Status;
+            if (update.Running)
+                return new UpdateChip { Text = "Updating…", Tooltip = string.IsNullOrEmpty(update.Status) ? "Updating " + what + to : update.Status };
+            if (update.Failed && update.Waiting)
+                return new UpdateChip
+                {
+                    Text = !string.IsNullOrEmpty(update.Reason) ? update.Reason : "Update blocked", Action = "Details", Error = true, Stopped = true,
+                    Tooltip = "Updating " + what + to + " is stopped." + detail + "\nClick to see what stops it and choose.",
+                };
+            if (update.Waiting)
+                return new UpdateChip
+                {
+                    Text = !string.IsNullOrEmpty(update.Reason) ? update.Reason : "Update waiting", Action = "Answer", Stopped = true,
+                    Tooltip = "Updating " + what + to + " waits for your answer." + detail + "\nClick to open its question.",
+                };
+            if (update.Failed)
+                return new UpdateChip
+                {
+                    Text = !string.IsNullOrEmpty(update.Reason) ? update.Reason : customBase ? "Base update failed" : "Update failed",
+                    Action = "Retry", Error = true, Stopped = true,
+                    Tooltip = "Updating " + what + to + " failed." + detail + "\nClick to try again.",
+                };
+            return new UpdateChip { Text = customBase ? "Update base" : "Update", Tooltip = "Update " + what + " from " + update.From + to };
+        }
+
+        private static bool StoppedChip(Button pill) =>
+            pill != null && pill.style.display.value != DisplayStyle.None && pill.ClassListContains("mxh-update--stopped");
+
         // On a VRChat avatar's row the update is its custom base's (MCB), never the items' below it (each has its own line):
-        // the pill says "Update base".
+        // the chip says "Update base". Every state sets every class, so a chip reused for another state or row keeps nothing.
         private static void BindUpdate(Button pill, AvatarObjectUpdate update, bool customBase = false)
         {
             if (pill == null) return;
             MixerUi.Show(pill, update != null);
             if (update == null) return;
-            MixerUi.SetPillText(pill, update.Running ? "Updating…" : update.Failed ? "Retry update" : customBase ? "Update base" : "Update");
+            var chip = ChipOf(update, customBase);
+            MixerUi.SetPillText(pill, chip.Text);
+            var action = pill.Q<Label>(className: "mxh-update__action");
+            if (action != null)
+            {
+                action.text = chip.Action ?? string.Empty;
+                MixerUi.Show(action, chip.Action != null);
+            }
+            pill.EnableInClassList("mx-button--accent", !chip.Error);
+            pill.EnableInClassList("mx-button--danger", chip.Error);
+            pill.EnableInClassList("mxh-update--stopped", chip.Stopped);
             pill.SetEnabled(!update.Running);
-            string name = string.IsNullOrEmpty(update.Name) ? customBase ? "the custom base" : "it" : update.Name;
-            string what = customBase && !name.StartsWith("the custom base", System.StringComparison.Ordinal) ? "the custom base " + name : name;
-            pill.tooltip = update.Running ? (string.IsNullOrEmpty(update.Status) ? "Updating " + what + " to " + update.To : update.Status)
-                : update.Failed ? "The update of " + what + " to " + update.To + " failed" + (string.IsNullOrEmpty(update.Status) ? "" : ": " + update.Status) + ". Click to try again."
-                : "Update " + what + " from " + update.From + " to " + update.To;
+            pill.tooltip = chip.Tooltip;
         }
 
         // A VRChat avatar's second and third lines: its name on VRChat and its custom base; its performance rank, whether
@@ -601,7 +656,8 @@ namespace Orbiters.Mixer.Editor
             detail.text = row.Light != null ? LightDetail(row.Light) : row.Bones != null ? string.Empty : Detail(row);
             // Bones share the line with the detail at most half and half; lone pills keep their width beside the whole detail.
             detail.EnableInClassList("mxh-row__detail--short", bonesShown);
-            extras.EnableInClassList("mxh-row__extras--pills", !bonesShown);
+            // A stopped update's chip may shrink with the detail instead, so its action stays in the row.
+            extras.EnableInClassList("mxh-row__extras--pills", !bonesShown && !StoppedChip(view.Update));
         }
 
         /// <summary>The lines a row takes: three for a VRChat avatar, two for <see cref="Tall"/> rows, else one.</summary>
