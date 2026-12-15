@@ -95,6 +95,8 @@ namespace Orbiters.Mixer.Editor
         private VisualElement MakeSecondLine(VisualElement row)
         {
             var line = MixerUi.Box("mxh-row__line2", PickingMode.Ignore);
+            line.RegisterCallback<GeometryChangedEvent>(evt =>
+                line.EnableInClassList("mxh-row__line2--narrow", evt.newRect.width < 260f));
             line.Add(MixerUi.Text("", "mxh-row__detail"));
             var extras = MixerUi.Box("mxh-row__extras", PickingMode.Ignore);
             line.Add(extras);
@@ -656,7 +658,8 @@ namespace Orbiters.Mixer.Editor
             detail.text = row.Light != null ? LightDetail(row.Light) : row.Bones != null ? string.Empty : Detail(row);
             // Bones share the line with the detail at most half and half; lone pills keep their width beside the whole detail.
             detail.EnableInClassList("mxh-row__detail--short", bonesShown);
-            // A stopped update's chip may shrink with the detail instead, so its action stays in the row.
+            // Give the stopped action the full second line when the mesh count would clip it.
+            line2.EnableInClassList("mxh-row__line2--stopped", StoppedChip(view.Update));
             extras.EnableInClassList("mxh-row__extras--pills", !bonesShown && !StoppedChip(view.Update));
         }
 

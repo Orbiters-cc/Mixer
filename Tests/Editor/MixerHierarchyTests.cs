@@ -11,10 +11,11 @@ namespace Orbiters.Mixer.Editor.Tests
 {
     /// <summary>
     /// The hierarchy model over the open scenes, and the window driven without showing it (a popup far off screen). The
-    /// fixture lives in an untitled scene of its own, opened beside the user's scenes and removed afterwards.
+    /// fixture lives in a temporary scene of its own, opened beside the user's scenes and removed afterwards.
     /// </summary>
     public sealed class MixerHierarchyTests
     {
+        private FixtureScene fixture;
         private Scene scene, activeBefore;
         private GameObject root;
         private Object[] selectionBefore;
@@ -24,7 +25,8 @@ namespace Orbiters.Mixer.Editor.Tests
         {
             selectionBefore = Selection.objects;
             activeBefore = SceneManager.GetActiveScene();
-            scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            fixture = FixtureScene.Open("MixerHierarchyFixture");
+            scene = fixture.Scene;
             // New objects go to the active scene: the fixture's own while it is built.
             SceneManager.SetActiveScene(scene);
             root = new GameObject("MixerHierarchyFixture");
@@ -45,7 +47,8 @@ namespace Orbiters.Mixer.Editor.Tests
         {
             Selection.objects = selectionBefore;
             if (root != null) SceneVisibilityManager.instance.Show(root, true);
-            if (scene.IsValid()) EditorSceneManager.CloseScene(scene, true);
+            fixture?.Close();
+            fixture = null;
             if (activeBefore.IsValid() && activeBefore.isLoaded && SceneManager.GetActiveScene() != activeBefore) SceneManager.SetActiveScene(activeBefore);
         }
 
@@ -688,6 +691,7 @@ namespace Orbiters.Mixer.Editor.Tests
                 ToolChanged(window);
                 chip = RowNamed(window, item.name).Q<Button>(className: "mxh-row__update");
                 Assert.That(ChipText(chip), Is.EqualTo("Orbiters Toolkit blocked"), "the rebuilt row reads the same state");
+                System.Threading.Thread.Sleep(30); // MixerUi.Press folds two signals within 25 ms into one press.
                 Click(window, chip.worldBound.center);
                 Assert.That(tool.Started, Is.EqualTo(2), "a click on the stopped chip reaches the tool again");
             }
@@ -715,6 +719,7 @@ namespace Orbiters.Mixer.Editor.Tests
                 Assert.That(chip.enabledSelf, Is.True);
 
                 tool.OnStart = t => throw new System.InvalidOperationException("no network");
+                System.Threading.Thread.Sleep(30); // A second deliberate press, outside MixerUi.Press's 25 ms filter.
                 LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("no network"));
                 Click(window, chip.worldBound.center);
                 Assert.That(tool.Started, Is.EqualTo(2));
@@ -777,47 +782,6 @@ namespace Orbiters.Mixer.Editor.Tests
             }
         }
 
-        // Not a check: pictures of the chips for a review. Run explicitly with MIXER_CHIP_CAPTURE set to a folder; it writes
-        // update-chips-420.png and update-chips-240.png (a blocked package, a question waiting, a failed download).
-        [Test, Explicit]
-        public void CaptureUpdateChips()
-        {
-            string folder = System.Environment.GetEnvironmentVariable("MIXER_CHIP_CAPTURE");
-            if (string.IsNullOrEmpty(folder)) Assert.Ignore("Set MIXER_CHIP_CAPTURE to a folder");
-            System.IO.Directory.CreateDirectory(folder);
-            var tools = new[]
-            {
-                new UpdateFor { Item = root.transform.GetChild(0).gameObject, Failed = true, Waiting = true, Reason = "Orbiters Toolkit blocked", Status = "No version satisfies every package that needs it: N4N0 (>=0.5.22), My Avatar 0.11.5 (installed) (>=0.5.12 <0.6.0)" },
-                new UpdateFor { Item = root.transform.GetChild(2).gameObject, Waiting = true, Status = "Replace the outfit?" },
-                new UpdateFor { Item = root.transform.GetChild(0).GetChild(0).gameObject, Failed = true, Reason = "Download failed", Status = "The connection timed out" },
-            };
-            foreach (var tool in tools) Orbiters.Toolkit.Editor.AvatarObjectTools.RegisterUpdates(tool);
-            var window = ScriptableObject.CreateInstance<MixerHierarchyWindow>();
-            try
-            {
-                window.Show();
-                foreach (int width in new[] { 420, 240 })
-                {
-                    window.position = new Rect(80, 120, width, 360);
-                    foreach (var tool in tools) window.RevealObject(tool.Item);
-                    ToolChanged(window);
-                    ScrollToTop(window, root);
-                    Repaint(window);
-                    var pixels = UnityEditorInternal.InternalEditorUtility.ReadScreenPixel(window.position.position, width, 360);
-                    var texture = new Texture2D(width, 360, TextureFormat.RGBA32, false);
-                    texture.SetPixels(pixels);
-                    texture.Apply();
-                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "update-chips-" + width + ".png"), texture.EncodeToPNG());
-                    Object.DestroyImmediate(texture);
-                }
-            }
-            finally
-            {
-                foreach (var tool in tools) Orbiters.Toolkit.Editor.AvatarObjectTools.UnregisterUpdates(tool);
-                window.Close();
-            }
-        }
-
         // A narrow hierarchy: the stopped chip keeps its action inside the row; its reason shortens.
         [Test]
         public void ANarrowHierarchyKeepsTheStoppedChipsAction()
@@ -835,6 +799,8 @@ namespace Orbiters.Mixer.Editor.Tests
                 var action = chip.Q<Label>(className: "mxh-update__action");
                 Assert.That(action.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
                 Assert.That(action.worldBound.width, Is.GreaterThan(10f), "the action keeps its width");
+                Assert.That(action.worldBound.xMax, Is.LessThanOrEqualTo(chip.parent.worldBound.xMax + 0.5f), "the extras cannot clip the action");
+                Assert.That(chip.Q<Label>(className: "mx-button__label").worldBound.width, Is.GreaterThan(35f), "the reason stays visible too");
                 Assert.That(action.worldBound.xMax, Is.LessThanOrEqualTo(row.worldBound.xMax + 0.5f), "and stays inside the row");
             }
             finally

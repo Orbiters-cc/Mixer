@@ -145,6 +145,10 @@
 .mxh-avatar__update .mxh-update__action { font-size: 9px; }
 .mx-button--accent .mxh-update__action { color: var(--mixer-accent-text); }
 .mx-button--danger .mxh-update__action { color: #ff8f93; }
+.mxh-row__line2--narrow.mxh-row__line2--stopped .mxh-row__detail { display: none; }
+.mxh-row__line2--narrow.mxh-row__line2--stopped .mxh-row__extras { margin-left: 0; }
+.mxh-row__line2--narrow .mxh-update--stopped { padding: 0 5px; margin-right: 0; }
+.mxh-row__line2--narrow .mxh-update--stopped .mx-button__label, .mxh-row__line2--narrow .mxh-update__action { font-size: 9px; }
 .mxh-update--stopped { flex-shrink: 1; min-width: 72px; overflow: hidden; }
 .mxh-update--stopped .mx-button__label { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; -unity-text-align: middle-left; }
 .mxh-root--compact .mxh-row__active { width: 11px; height: 11px; min-width: 11px; }

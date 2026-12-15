@@ -128,6 +128,22 @@ jobs:
         working-directory: "${{ env.packagePath }}"
         run: python3 ci/validate-package-archive.py "${{ github.workspace }}/${{ env.zipFile }}"
 
+      - name: Read the Toolkit installer solver
+        uses: actions/checkout@3df4ab11eba7bda6032a0b82a6bb43b11571feac
+        with:
+          repository: Orbiters-cc/Toolkit
+          ref: 5ed7b4fdeb6a3ad183c65d8d69382c57899c9618
+          path: release-tools
+          persist-credentials: false
+          sparse-checkout: |
+            ci/ReleaseCheck~
+            Editor/Vpm
+
+      - name: Check packaged dependencies against the production installer catalog
+        run: |
+          unzip -p "${{ env.zipFile }}" package.json > "$RUNNER_TEMP/candidate.json"
+          dotnet run --project release-tools/ci/ReleaseCheck~ -- production "$RUNNER_TEMP/candidate.json"
+
       - name: Create Tag
         id: tag_version
         uses: rickstaa/action-create-tag@88dbf7ff6fe2405f8e8f6c6fdfd78829bc631f83
