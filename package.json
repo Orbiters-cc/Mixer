@@ -1,7 +1,7 @@
 {
   "name": "orbiters.mixer",
   "displayName": "Mixer",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "license": "LicenseRef-Mixer-Proprietary",
   "unity": "2022.3",
   "description": "Blender inside the Unity editor: sculpt and create blendshapes, paint weights and manage vertex groups, edit armatures, join meshes and render with Blender's engine, with a live two-way link to the real Blender. Modern Hierarchy and Project windows, the Mixer console (a log hub that replaces the Console: regex search, grouped logs, explanations of known messages, timings of every reload and upload, a project report to get help) and Mixer Git (Git for VRChat projects: changes, commits, history graph, branches, shelves, backups, scene and 3D diffs, conflicts). Nothing re-imports while you edit.",
@@ -23,7 +23,7 @@
   },
   "legacyFolders": {},
   "legacyFiles": {},
-  "url": "https://github.com/Orbiters-cc/Mixer/releases/download/0.1.0/Mixer-0.1.0.zip",
+  "url": "https://github.com/Orbiters-cc/Mixer/releases/download/0.3.4/Mixer-0.3.4.zip",
   "orbiters": {
     "dependencyDisplayNames": {
       "orbiters.toolkit": "Orbiters Toolkit"

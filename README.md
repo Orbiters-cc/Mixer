@@ -6,6 +6,11 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.4 — 2026-12-15
+
+- The Hierarchy now shows why an update stopped. Choose Details to reopen a blocked package, Answer to continue a waiting update, or Retry after a failed download.
+- Cancel returns the row to Update. In narrow windows the action stays visible beside the reason.
+
 ## 0.3.3 — 2026-12-13
 
 - **Hierarchy: Unity's shortcuts work as in Unity's Hierarchy.** F2, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Shift+V, Ctrl+D,
