@@ -75,6 +75,8 @@ Label.mxp-crumb { padding-top: 3px; }
 .mxp-row { flex-direction: row; align-items: center; padding: 0 4px 0 4px; }
 .mxp-row--odd { background-color: rgba(255, 255, 255, 0.012); }
 .mxp-row:hover { background-color: var(--mx-hover); }
+.mxp-row.mx-pressed, .mxp-tile.mx-pressed, .mxp-trow.mx-pressed { background-color: var(--mx-press); }
+.mxp-row--cut .mxp-row__picture, .mxp-row--cut .mxp-row__name, .mxp-tile--cut .mxp-tile__picture, .mxp-tile--cut .mxp-tile__name { opacity: 0.45; }
 .mxp-row--picked, .mxp-row--picked:hover { background-color: var(--mixer-accent-a16); }
 .mxp-row--drop, .mxp-row--drop:hover { background-color: var(--mixer-accent-a24); }
 .mxp-row--ping, .mxp-row--ping:hover { background-color: rgba(245, 183, 79, 0.22); transition-property: background-color; transition-duration: 0.3s; }

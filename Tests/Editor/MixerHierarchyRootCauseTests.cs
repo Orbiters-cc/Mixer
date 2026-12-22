@@ -14,9 +14,9 @@ namespace Orbiters.Mixer.Editor.Tests
     /// The two causes behind "the Hierarchy's reflexes do not work in Mixer", each as the editor delivers it. Only what
     /// every Mixer version has is used, so the same tests show the faults on a version without the fix.
     /// <para>
-    /// Keys: with nothing focused inside the window (it was focused from its tab, a rename just ended, the search field
-    /// let go), UIToolkit hands keys and Unity's Edit commands to the panel's root, which sits above the window's root
-    /// element: handlers there never heard F2, Ctrl+C, Ctrl+V or Ctrl+D.
+    /// Keys: with nothing focused inside the window (what had the focus was hidden or removed), UIToolkit hands keys to the
+    /// panel's root, which sits above the window's root element (handlers there never heard F2 or Ctrl+D), and Unity's Edit
+    /// commands to nothing at all (Copy, Cut and Paste, answered as commands only, were lost).
     /// </para>
     /// <para>
     /// Drags: a press on a row selected it at once, so dragging a row into an Inspector field first switched the
@@ -55,7 +55,7 @@ namespace Orbiters.Mixer.Editor.Tests
         }
 
         [Test]
-        public void EditCommandsReachTheWindowWithNothingFocusedInIt()
+        public void CtrlDDuplicatesWithNothingFocusedInTheWindow()
         {
             var window = OpenShowing();
             try
@@ -63,17 +63,131 @@ namespace Orbiters.Mixer.Editor.Tests
                 Selection.activeGameObject = a;
                 Repaint(window);
                 window.Focus();
-                var panel = window.rootVisualElement.panel;
-                panel.focusController.focusedElement?.Blur();
-                Assert.That(panel.focusController.focusedElement, Is.Null);
-                // The window gains the focus with nothing focused inside it, as when its tab is clicked after it opened.
-                typeof(MixerHierarchyWindow).GetMethod("OnFocus", Flags)?.Invoke(window, null);
-                // Ctrl+D as the editor handles a real keystroke: Unity's Shortcut Manager first (Edit > Duplicate for the
-                // focused window), then the window itself when no shortcut used the key.
                 Keystroke(window, KeyCode.D, EventModifiers.Control);
                 Assert.That(root.transform.childCount, Is.EqualTo(3), "Ctrl+D duplicated the selected object");
             }
             finally { window.Close(); }
+        }
+
+        // Copy one object, click another, paste: every step a click or a keystroke, as the user does it.
+        [Test]
+        public void CtrlCAClickAndCtrlVPasteBesideTheClickedObjectAndCtrlShiftVInside()
+        {
+            var inner = new GameObject("Cause inner"); inner.transform.SetParent(b.transform, false);
+            var window = OpenShowing();
+            try
+            {
+                window.Focus();
+                Click(window, "Cause A");
+                Keystroke(window, KeyCode.C, EventModifiers.Control);
+                Click(window, "Cause B");
+                Keystroke(window, KeyCode.V, EventModifiers.Control);
+                Assert.That(root.transform.childCount, Is.EqualTo(3), "Ctrl+V pasted beside the clicked object");
+                var pasted = Selection.activeGameObject;
+                Assert.That(pasted != a && pasted.transform.parent == root.transform && pasted.name.StartsWith("Cause A"), Is.True, "the copy is selected");
+                Undo.PerformUndo();
+                Assert.That(root.transform.childCount, Is.EqualTo(2), "one Undo");
+
+                Click(window, "Cause B");
+                Keystroke(window, KeyCode.V, EventModifiers.Control | EventModifiers.Shift);
+                Assert.That(b.transform.childCount, Is.EqualTo(2), "Ctrl+Shift+V pasted inside the clicked object");
+                Assert.That(Selection.activeGameObject.name + " in " + Selection.activeGameObject.transform.parent.name, Is.EqualTo("Cause A in Cause B"));
+            }
+            finally { window.Close(); }
+        }
+
+        [Test]
+        public void CtrlXAClickAndCtrlVMoveTheObject()
+        {
+            var inner = new GameObject("Cause inner"); inner.transform.SetParent(b.transform, false);
+            var window = OpenShowing();
+            try
+            {
+                window.Focus();
+                Click(window, "Cause A");
+                Keystroke(window, KeyCode.X, EventModifiers.Control);
+                Click(window, "Cause B");
+                Keystroke(window, KeyCode.V, EventModifiers.Control | EventModifiers.Shift);
+                Assert.That(a.transform.parent, Is.SameAs(b.transform), "the cut object itself went inside the clicked one");
+                Assert.That(root.transform.childCount, Is.EqualTo(1));
+                Assert.That(Selection.activeGameObject, Is.SameAs(a));
+                Undo.PerformUndo();
+                Assert.That(a.transform.parent, Is.SameAs(root.transform), "one Undo");
+            }
+            finally { window.Close(); }
+        }
+
+        [Test]
+        public void APastedPrefabInstanceStaysOneAlsoInAnotherSceneAndAtTheRoot()
+        {
+            string folder = System.IO.Path.GetDirectoryName(scene.path).Replace('\\', '/');
+            var source = new GameObject("Cause prefab");
+            source.transform.SetParent(root.transform, false);
+            var prefab = PrefabUtility.SaveAsPrefabAssetAndConnect(source, folder + "/Cause prefab.prefab", InteractionMode.AutomatedAction);
+            var other = FixtureScene.Open("MixerCauseOther");
+            var window = OpenShowing();
+            try
+            {
+                var there = new GameObject("Cause there");
+                SceneManager.MoveGameObjectToScene(there, other.Scene);
+                window.Focus();
+                // Rows below the ones scrolled to: selected without a click.
+                Selection.activeGameObject = source;
+                Keystroke(window, KeyCode.C, EventModifiers.Control);
+                Selection.activeGameObject = there;
+                Keystroke(window, KeyCode.V, EventModifiers.Control);
+                var pasted = Selection.activeGameObject;
+                Assert.That(pasted != there && pasted != source && pasted.scene == other.Scene && pasted.transform.parent == null, Is.True, "beside the object selected in the other scene");
+                Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(pasted), Is.SameAs(prefab), "still an instance of its prefab");
+
+                Selection.objects = new Object[0];
+                Keystroke(window, KeyCode.V, EventModifiers.Control);
+                pasted = Selection.activeGameObject;
+                Assert.That(pasted != null && pasted.scene == scene && pasted.transform.parent == null, Is.True, "with nothing selected: the active scene's root");
+                Assert.That(PrefabUtility.GetCorrespondingObjectFromSource(pasted), Is.SameAs(prefab));
+            }
+            finally { window.Close(); other.Close(); }
+        }
+
+        [Test]
+        public void DeleteRemovesTheObjectWithNothingFocusedInTheWindow()
+        {
+            var window = OpenShowing();
+            try
+            {
+                window.Focus();
+                Click(window, "Cause A");
+                Keystroke(window, KeyCode.Delete, EventModifiers.None);
+                Assert.That(a == null, Is.True);
+                Undo.PerformUndo();
+                Assert.That(root.transform.childCount, Is.EqualTo(2), "one Undo");
+            }
+            finally { window.Close(); }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ATextFieldKeepsItsOwnCopyCutAndPaste(bool rename)
+        {
+            string before = EditorGUIUtility.systemCopyBuffer;
+            var window = OpenShowing();
+            try
+            {
+                window.Focus();
+                Selection.activeGameObject = a;
+                TextField field;
+                if (rename)
+                {
+                    window.SendEvent(new Event { type = EventType.KeyDown, keyCode = KeyCode.F2 });
+                    Repaint(window);
+                    field = window.rootVisualElement.Query<TextField>(className: "mxh-row__rename").ToList().Single(f => f.resolvedStyle.display != DisplayStyle.None);
+                }
+                else field = window.rootVisualElement.Q<TextField>(className: "mxh-search");
+                TextKeys.Check(window, field);
+                Assert.That(root.transform.childCount, Is.EqualTo(2), "no object was cut or pasted");
+                Assert.That(UnityClipboard.IsCut(a), Is.False);
+            }
+            finally { window.Close(); EditorGUIUtility.systemCopyBuffer = before; }
         }
 
         [Test]
@@ -133,16 +247,23 @@ namespace Orbiters.Mixer.Editor.Tests
             return window;
         }
 
-        // A keystroke as the editor delivers it: the Shortcut Manager may turn it into a menu command for the focused
-        // window; a key it leaves is then sent to that window.
+        private static void Click(MixerHierarchyWindow window, string name)
+        {
+            typeof(MixerHierarchyWindow).GetMethod("Tick", Flags).Invoke(window, null);
+            typeof(MixerHierarchyWindow).GetMethod("RebuildNow", Flags).Invoke(window, null);
+            Repaint(window);
+            var at = Row(window, name).worldBound.center;
+            window.SendEvent(new Event { type = EventType.MouseDown, mousePosition = at, button = 0, clickCount = 1 });
+            window.SendEvent(new Event { type = EventType.MouseUp, mousePosition = at, button = 0, clickCount = 1 });
+        }
+
+        // A keystroke to a window with nothing focused inside (its focused element was hidden or removed), by the editor's own
+        // route: the window first; only a key it does not use goes on to the Shortcut Manager, which may turn it into a
+        // menu command (Edit > Copy) sent to the focused window.
         private static void Keystroke(EditorWindow window, KeyCode key, EventModifiers modifiers)
         {
-            var down = new Event { type = EventType.KeyDown, keyCode = key, modifiers = modifiers };
-            var integration = typeof(EditorWindow).Assembly.GetType("UnityEditor.ShortcutManagement.ShortcutIntegration");
-            var all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
-            var controller = integration.GetProperty("instance", all).GetValue(null);
-            controller.GetType().GetMethod("HandleKeyEvent", all).Invoke(controller, new object[] { down });
-            if (down.type != EventType.Used) window.SendEvent(new Event { type = EventType.KeyDown, keyCode = key, modifiers = modifiers });
+            window.rootVisualElement.panel.focusController.focusedElement?.Blur();
+            window.SendEvent(new Event { type = EventType.KeyDown, keyCode = key, modifiers = modifiers });
         }
 
         private static void Repaint(EditorWindow window) => typeof(EditorWindow).GetMethod("RepaintImmediately", Flags).Invoke(window, null);

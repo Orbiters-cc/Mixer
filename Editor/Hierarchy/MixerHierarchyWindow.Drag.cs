@@ -46,7 +46,7 @@ namespace Orbiters.Mixer.Editor
             if (dragFrom < 0) return;
             // A release outside the window never came back as a pointer up: a move without the button held is no drag.
             if ((evt.pressedButtons & 1) == 0) { press = default; EndDrag(); return; }
-            if (((Vector2)evt.position - dragStart).magnitude < 5f) return;
+            if (((Vector2)evt.position - dragStart).magnitude < RowPress.DragDistance) return;
             StartDrag();
         }
 
@@ -57,21 +57,10 @@ namespace Orbiters.Mixer.Editor
             EndDrag();
         }
 
-        /// <summary>
-        /// Starts Unity's drag and drop of scene objects (tests replace it: a drag only starts from a real mouse event).
-        /// </summary>
-        internal static Action<Object[], string> StartUnityDrag = (objects, title) =>
-        {
-            DragAndDrop.PrepareStartDrag();
-            DragAndDrop.objectReferences = objects;
-            DragAndDrop.paths = Array.Empty<string>();
-            DragAndDrop.StartDrag(title);
-        };
-
         // Unity's own drag and drop, as its Hierarchy does: the rows land in Inspector fields (a PhysBone's root, a
         // constraint's source), the Project (a prefab), the Animator, Unity's Hierarchy and back here (a move).
         // The selection stays as it is (the Inspector keeps its object): the drag carries the pressed row, or the selection
-        // it is part of (HierarchyPress.Dragged).
+        // it is part of (RowPress.Dragged).
         private void StartDrag()
         {
             var row = model[dragFrom];
@@ -81,7 +70,7 @@ namespace Orbiters.Mixer.Editor
             var objects = DraggedObjects(row);
             press = default;
             if (objects.Length == 0) return;
-            StartUnityDrag(objects, objects.Length == 1 ? objects[0].name : "<Multiple>");
+            RowPress.StartUnityDrag(objects);
         }
 
         private void EndDrag()

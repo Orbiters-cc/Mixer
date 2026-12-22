@@ -157,20 +157,30 @@
 .mxh-row--avatar .mxh-row__picture { width: 60px; height: 60px; margin-right: 8px; }
 .mxh-row--avatar .mxh-row__thumbnail { width: 60px; height: 60px; }
 .mxh-row--avatar .mxh-drop { height: 60px; }
+/* The widths of the picture and the drop field follow the lines' texts (FitAvatarRow): in a narrow window the drop field
+   is a square of its icon, and what does not fit on a line gives way to the name. */
+.mxh-drop--square { padding: 0; }
+.mxh-drop--square .mxh-drop__text { display: none; }
+.mxh-drop--square .mxh-drop__icon { width: 16px; height: 16px; margin-bottom: 0; }
+.mxh-row--avatar .mxh-row__badges, .mxh-row--avatar .mxh-row__components { flex-shrink: 0; }
 /* At the logo's own size (36 x 18, pixel for pixel: VRChatLogo sets it). */
 .mxh-row__vrchat-mark { position: absolute; left: -2px; bottom: 0; }
 .mxh-avatar { flex-direction: column; justify-content: center; overflow: hidden; }
 .mxh-avatar__line { flex-direction: row; align-items: center; height: 18px; margin-top: 1px; padding-right: 4px; overflow: hidden; }
 .mxh-avatar__name { margin: 0; padding: 0; font-size: 11px; color: #c8c8c8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
 .mxh-avatar__name--note { font-size: 10px; color: #8c8c8c; }
-.mxh-avatar__base { margin: 0 0 0 6px; padding: 0 6px; height: 15px; border-radius: 7px; font-size: 9px; -unity-font-style: bold; -unity-text-align: middle-center; color: #b9b1ff; background-color: rgba(138, 125, 255, 0.16); flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mxh-avatar__base { margin: 0 0 0 6px; padding: 0 6px; height: 15px; border-radius: 7px; font-size: 9px; -unity-font-style: bold; -unity-text-align: middle-center; color: #b9b1ff; background-color: rgba(138, 125, 255, 0.16); flex-shrink: 1000; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mxh-avatar__update.mxh-update--stopped { flex-shrink: 1000; }
 .mxh-avatar__fact { flex-direction: row; align-items: center; margin-right: 10px; flex-shrink: 0; }
-.mxh-avatar__rank-icon { width: 14px; height: 14px; margin-right: 4px; }
+.mxh-avatar__rank { flex-shrink: 1; }
+.mxh-avatar__rank-icon { width: 14px; height: 14px; margin-right: 4px; flex-shrink: 0; }
 .mxh-avatar__fact-icon { width: 11px; height: 11px; margin-right: 4px; --icon-color: #9a9a9a; }
-.mxh-avatar__fact-text { margin: 0; padding: 0; font-size: 10px; color: #a8a8a8; }
+.mxh-avatar__fact-text { margin: 0; padding: 0; font-size: 10px; color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mxh-avatar__link { width: 18px; height: 18px; min-width: 18px; margin: 0; }
 .mxh-avatar__link .mx-icon { width: 11px; height: 11px; --icon-color: #9a9a9a; }
 .mxh-row--selected .mxh-avatar__name, .mxh-row--selected .mxh-avatar__fact-text { color: #a7c9b6; }
 /* The visibility and picking switches at the row's right end (light and avatar rows). */
 .mxh-row__switches { flex-direction: row; align-items: center; flex-shrink: 0; }
 .mxh-row--switches-right .mxh-row__switches { margin-left: 4px; }
+/* One above the other on an avatar's three lines: the names get the width. */
+.mxh-row--avatar.mxh-row--switches-right .mxh-row__switches { flex-direction: column; }

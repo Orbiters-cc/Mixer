@@ -147,7 +147,7 @@ namespace Orbiters.Mixer.Editor
             AnimationPathWatch.Changed -= OnAnimationPaths;
             ObjectChangeEvents.changesPublished -= OnObjectsCreated;
             UnhookUnity();
-            HookPanel(null);
+            keys?.Stop();
             DisposeEdgeScroll();
             PersistExpanded(force: true);
             ReleasePictures();
@@ -290,12 +290,7 @@ namespace Orbiters.Mixer.Editor
             root.RegisterCallback<DragLeaveEvent>(evt => { if (evt.target == root) StopEdgeScroll(); }, TrickleDown.TrickleDown);
             root.RegisterCallback<DragExitedEvent>(_ => StopEdgeScroll(), TrickleDown.TrickleDown);
             root.RegisterCallback<DragPerformEvent>(_ => StopEdgeScroll(), TrickleDown.TrickleDown);
-            // Keys and Edit commands are heard at the panel's own root, not this window's: UIToolkit sends them to the focused
-            // element, and with none (the window focused from its tab, after a rename or a search) to the panel's root, above
-            // rootVisualElement, where they never reached the hierarchy (F2, Ctrl+C, Ctrl+V and Ctrl+D did nothing).
-            HookPanel(root.panel);
-            root.RegisterCallback<AttachToPanelEvent>(evt => HookPanel(evt.destinationPanel));
-            root.RegisterCallback<DetachFromPanelEvent>(_ => HookPanel(null));
+            keys = new WindowKeys(this, OnKey, OnValidateCommand, OnCommand);
             footer = MixerUi.Text("", "mxh-footer");
             root.Add(footer);
             toasts = new MixerToasts();
@@ -311,25 +306,7 @@ namespace Orbiters.Mixer.Editor
             dirty = true;
         }
 
-        // The panel's root the keys and commands are heard at (null: none yet).
-        [NonSerialized] private VisualElement keyRoot;
-
-        private void HookPanel(IPanel panel)
-        {
-            var tree = panel?.visualTree;
-            if (tree == keyRoot) return;
-            if (keyRoot != null)
-            {
-                keyRoot.UnregisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
-                keyRoot.UnregisterCallback<ValidateCommandEvent>(OnValidateCommand, TrickleDown.TrickleDown);
-                keyRoot.UnregisterCallback<ExecuteCommandEvent>(OnCommand, TrickleDown.TrickleDown);
-            }
-            keyRoot = tree;
-            if (keyRoot == null) return;
-            keyRoot.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
-            keyRoot.RegisterCallback<ValidateCommandEvent>(OnValidateCommand, TrickleDown.TrickleDown);
-            keyRoot.RegisterCallback<ExecuteCommandEvent>(OnCommand, TrickleDown.TrickleDown);
-        }
+        [NonSerialized] private WindowKeys keys;
 
         private void BuildTopBar()
         {
@@ -411,6 +388,7 @@ namespace Orbiters.Mixer.Editor
             ReleaseUnusedPictures();
             TickHooks();
             if (!visible) return;
+            keys.Hold();
             // Something cut or pasted (here or in Unity's Hierarchy): the cut rows' dimmed look.
             bool cut = UnityClipboard.HasCut;
             if (cut != cutShown) { cutShown = cut; rebind = true; }
@@ -710,6 +688,7 @@ namespace Orbiters.Mixer.Editor
             if (row.IsScene)
             {
                 HideBadges(view);
+                FitAvatarRow(view);
                 icon.image = EditorGUIUtility.IconContent("SceneAsset Icon").image;
                 MixerUi.Show(dot, false); MixerUi.Show(pick, false); MixerUi.Show(eye, false);
                 return;
@@ -724,6 +703,7 @@ namespace Orbiters.Mixer.Editor
             MixerUi.Show(view.PaintingBadge, subSelected && painting);
             MixerUi.Show(view.PosingBadge, subSelected && !painting);
             BindComponents(view, row);
+            FitAvatarRow(view);
             MixerUi.Show(dot, ShowDots);
             dot.EnableInClassList("mxh-row__dot--excluded", row.Excluded);
             dot.EnableInClassList("mxh-row__dot--linked", !row.Excluded && MixerLinkService.Connected);
@@ -860,12 +840,12 @@ namespace Orbiters.Mixer.Editor
             Select(index, pressed.Shift, pressed.Action && !pressed.Shift);
         }
 
-        // The objects a drag from the pressed row carries (HierarchyPress.Dragged).
+        // The objects a drag from the pressed row carries (RowPress.Dragged).
         private Object[] DraggedObjects(HierarchyRow row)
         {
             if (row?.Object == null) return Array.Empty<Object>();
             var selected = Selection.gameObjects.Where(g => g != null && g.scene.IsValid()).Select(g => g.GetInstanceID()).ToList();
-            var ids = HierarchyPress.Dragged(row.InstanceId, selected, press.Shift ? RangeTo(model.IndexOf(row.InstanceId)) : null, press.Shift, press.Action && !press.Shift);
+            var ids = RowPress.Dragged(row.InstanceId, selected, press.Shift ? RangeTo(model.IndexOf(row.InstanceId)) : null, press.Shift, press.Action && !press.Shift);
             var objects = new List<Object>();
             foreach (int id in ids)
                 if (EditorUtility.InstanceIDToObject(id) is GameObject go && go != null && go.scene.IsValid()) objects.Add(go);
@@ -971,15 +951,17 @@ namespace Orbiters.Mixer.Editor
                 case KeyCode.Backspace: if (evt.commandKey) { DeleteSelection(); evt.StopPropagation(); } break;
                 case KeyCode.F: if (!evt.ctrlKey) { Frame(evt.shiftKey); evt.StopPropagation(); } else { FocusSearch(); evt.StopPropagation(); } break;
                 case KeyCode.D: if (command) { Duplicate(); evt.StopPropagation(); } break;
+                case KeyCode.C: if (command) { Copy(); evt.StopPropagation(); } break;
+                case KeyCode.X: if (command) { Cut(); evt.StopPropagation(); } break;
+                case KeyCode.V: if (command) { if (evt.shiftKey) PasteAsChild(); else Paste(); evt.StopPropagation(); } break;
                 case KeyCode.A: if (command) { SelectAll(); evt.StopPropagation(); } break;
                 case KeyCode.Escape: ForgetCut(); Selection.activeObject = null; RefreshRows(); evt.StopPropagation(); break;
             }
         }
 
         /// <summary>
-        /// The Edit menu's commands the hierarchy answers while it has the focus, as Unity's Hierarchy does. Unity's Shortcut
-        /// Manager turns their keys (F2, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Shift+V, Ctrl+D, Delete, Ctrl+A, F, Shift+F, Ctrl+F, or
-        /// whatever the user bound them to) into these commands for the focused window, which then never sees the key.
+        /// The Edit menu's commands the hierarchy answers while it has the focus, as Unity's Hierarchy does: chosen in the
+        /// menu, or from a key the user bound them to (their usual keys are answered in OnKey, which hears them first).
         /// </summary>
         internal static readonly HashSet<string> Commands = new HashSet<string>
         {
@@ -988,8 +970,7 @@ namespace Orbiters.Mixer.Editor
         };
 
         // The search field and a rename keep their own text commands (Ctrl+C copies text there, not objects).
-        private bool InTextField(EventBase evt) =>
-            Renaming || (evt.target is VisualElement target && (target == searchField || searchField.Contains(target) || target is TextField || target.GetFirstAncestorOfType<TextField>() != null));
+        private bool InTextField(EventBase evt) => Renaming || WindowKeys.InTextField(evt);
 
         private void OnValidateCommand(ValidateCommandEvent evt)
         {
@@ -1234,17 +1215,9 @@ namespace Orbiters.Mixer.Editor
         private void OnFocus()
         {
             lastFocused = this;
-            // Unity's menu commands (Ctrl+C, Ctrl+V, Ctrl+D... as the Shortcut Manager sends them) reach a UIToolkit window only
-            // through an element that has the focus: with nothing focused inside (a window just opened, or focused from its
-            // tab) they would be lost. Also once Unity has given back the element focused before, if any.
-            HoldKeyboard();
-            root?.schedule.Execute(HoldKeyboard);
-        }
-
-        private void HoldKeyboard()
-        {
-            if (root?.panel == null || focusedWindow != this) return;
-            if (root.panel.focusController.focusedElement == null) root.Focus();
+            // Also once Unity has given back the element focused before, if any.
+            keys?.Hold();
+            root?.schedule.Execute(keys.Hold);
         }
 
         /// <summary>

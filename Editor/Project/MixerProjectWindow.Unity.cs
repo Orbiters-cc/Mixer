@@ -12,16 +12,12 @@ namespace Orbiters.Mixer.Editor
 {
     // What Unity's Project window also does: favourites (folders, assets and saved searches), the "+" menu of everything
     // Unity creates, search scopes and labels, a lock that stops following the selection, Unity's whole Assets menu
-    // (Import, Export Package, Find References, Properties, other tools' items) on the context menu, Copy and Paste, and
+    // (Import, Export Package, Find References, Properties, other tools' items) on the context menu, Copy, Cut and Paste, and
     // typing the start of a name to jump to it.
     internal sealed partial class MixerProjectWindow
     {
         internal const string FavouritesPath = "\u0001favourites";
         private const string SavedSearchPrefix = "\u0001search\u0001";
-
-        // What Copy took, by GUID: shared by every Mixer Project window, kept across script reloads, and still found after
-        // a rename or a move.
-        private const string ClipboardKey = "Orbiters.Mixer.Project.Clipboard";
 
         private Button starButton, addButton;
         private GUIStyle lockStyle;
@@ -353,13 +349,12 @@ namespace Orbiters.Mixer.Editor
             return int.TryParse(path.Substring(mark + 1), out int id) ? EditorUtility.InstanceIDToObject(id) : null;
         }
 
-        // ---- Copy and Paste -----------------------------------------------------------------------------------------
+        // ---- Copy, Cut and Paste ------------------------------------------------------------------------------------
 
-        private bool InTextField(EventBase evt) =>
-            renamingPath != null || (evt.target is VisualElement target && (target == searchField || searchField.Contains(target)));
+        private bool InTextField(EventBase evt) => renamingPath != null || WindowKeys.InTextField(evt);
 
         // Edit menu commands (and their shortcuts) answered while the window has the focus, as by Unity's window.
-        private static readonly HashSet<string> Commands = new HashSet<string>(StringComparer.Ordinal) { "Copy", "Paste", "Delete", "SoftDelete", "Duplicate", "SelectAll", "Find" };
+        private static readonly HashSet<string> Commands = new HashSet<string>(StringComparer.Ordinal) { "Copy", "Cut", "Paste", "Rename", "Delete", "SoftDelete", "Duplicate", "SelectAll", "Find" };
 
         private void OnValidateCommand(ValidateCommandEvent evt)
         {
@@ -372,6 +367,8 @@ namespace Orbiters.Mixer.Editor
             switch (evt.commandName)
             {
                 case "Copy": CopyPicked(); break;
+                case "Cut": CutPicked(); break;
+                case "Rename": BeginRename(); break;
                 case "Paste": Paste(); break;
                 case "Delete": case "SoftDelete": DeletePicked(); break;
                 case "Duplicate": DuplicatePicked(); break;
@@ -388,36 +385,58 @@ namespace Orbiters.Mixer.Editor
             evt.StopPropagation();
         }
 
+        /// <summary>Copies the lines lit up to the clipboard of Unity's Project window.</summary>
         internal void CopyPicked()
         {
-            var copied = PickedRoots();
-            var guids = copied.Select(AssetDatabase.AssetPathToGUID).Where(g => !string.IsNullOrEmpty(g)).ToList();
-            SessionState.SetString(ClipboardKey, string.Join(",", guids));
-            if (guids.Count > 0) toasts.Show(guids.Count == 1 ? "Copied " + System.IO.Path.GetFileName(copied[0]) : "Copied " + guids.Count + " assets");
+            // A sub-asset too, as Unity does: a model's material pastes as a file of its own.
+            var paths = PickedRoots();
+            paths.AddRange(picked.Where(p => p.IndexOf(ProjectFiles.SubAssetMark) >= 0));
+            Take(paths, false);
         }
 
-        // What Copy took, where it is now.
-        private static List<string> ClipboardPaths() =>
-            SessionState.GetString(ClipboardKey, "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(AssetDatabase.GUIDToAssetPath).Where(p => !string.IsNullOrEmpty(p)).ToList();
+        /// <summary>Cuts the lines lit up: they stay, shown dimmed, until a Paste moves them.</summary>
+        internal void CutPicked() => Take(PickedRoots().Where(ProjectFiles.IsWritable).ToList(), true);
 
-        /// <summary>Copies what Copy took into the folder under the keyboard (else the open one), as Unity's Paste does; a
-        /// folder pasted while it is the one highlighted goes beside itself.</summary>
+        private void Take(List<string> paths, bool cut)
+        {
+            var assets = paths.Select(ObjectOf).Where(o => o != null).ToList();
+            if (assets.Count == 0) return;
+            UnityAssetClipboard.Take(assets, cut);
+            toasts.Show((cut ? "Cut " : "Copied ") + (assets.Count == 1 ? assets[0].name : assets.Count + " assets"));
+            ShowCut();
+        }
+
+        // The lines shown as cut.
+        private readonly HashSet<string> cutPaths = new HashSet<string>(StringComparer.Ordinal);
+        [NonSerialized] private bool cutShown;
+
+        private void ShowCut()
+        {
+            cutPaths.Clear();
+            cutShown = UnityAssetClipboard.HasCut;
+            if (cutShown) cutPaths.UnionWith(UnityAssetClipboard.Objects.Select(AssetDatabase.GetAssetPath));
+            RefreshContent();
+        }
+
+        private static string PasteName => UnityAssetClipboard.HasCut ? "Paste (move what was cut)" : "Paste";
+
+        /// <summary>Copies what was copied (moves what was cut) into the folder under the keyboard, else the open one, as
+        /// Unity's Paste does; a folder pasted while it is the one highlighted goes beside itself.</summary>
         internal void Paste()
         {
             string target = CreateTarget();
-            var sources = ClipboardPaths();
-            if (sources.Count == 0 || !CanCreateIn(target)) return;
-            var copies = new List<string>();
+            var sources = UnityAssetClipboard.Objects.Select(AssetDatabase.GetAssetPath).Where(p => !string.IsNullOrEmpty(p)).ToList();
             foreach (string source in sources)
-            {
-                string into = target == source || target.StartsWith(source + "/", StringComparison.Ordinal) ? ParentOf(source) : target;
-                if (into == null || !ProjectFiles.IsWritable(into)) continue;
-                string copy = AssetDatabase.GenerateUniqueAssetPath(into + "/" + System.IO.Path.GetFileName(source));
-                if (AssetDatabase.CopyAsset(source, copy)) copies.Add(copy);
-            }
-            if (copies.Count == 0) return;
-            AfterDrop(ParentOf(copies[0]) ?? target, copies);
+                if (target == source || target.StartsWith(source + "/", StringComparison.Ordinal)) target = ParentOf(source);
+            if (sources.Count == 0 || !CanCreateIn(target)) return;
+            bool cut = UnityAssetClipboard.HasCut;
+            var guids = sources.Select(AssetDatabase.AssetPathToGUID).ToList();
+            var pasted = UnityAssetClipboard.PasteInto(target);
+            ShowCut();
+            // What was unfolded in a moved folder stays unfolded.
+            if (cut) for (int i = 0; i < sources.Count; i++) Renamed(sources[i], AssetDatabase.GUIDToAssetPath(guids[i]));
+            if (pasted.Count == 0) toasts.Show("Nothing was pasted into " + System.IO.Path.GetFileName(target) + ".", true);
+            AfterDrop(target, pasted);
         }
 
         // ---- Typing a name -------------------------------------------------------------------------------------------------

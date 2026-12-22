@@ -22,8 +22,8 @@ namespace Orbiters.Mixer.Editor
         private Label usageTitle, usageSubtitle;
         private ScrollView usageList;
         private readonly List<(VisualElement row, Object target)> usageRows = new List<(VisualElement, Object)>();
-        private Object lastUsePressed;
-        private double lastUsePressTime;
+        private Object lastUseClicked;
+        private double lastUseClickTime;
 
         private void HookContent()
         {
@@ -32,7 +32,7 @@ namespace Orbiters.Mixer.Editor
                 viewport.AddManipulator(new ContextualMenuManipulator(BuildContextMenu));
                 viewport.RegisterCallback<PointerDownEvent>(OnViewportPointerDown);
                 viewport.RegisterCallback<PointerMoveEvent>(OnViewportPointerMove);
-                viewport.RegisterCallback<PointerUpEvent>(_ => EndDrag());
+                viewport.RegisterCallback<PointerUpEvent>(OnViewportPointerUp);
                 viewport.RegisterCallback<DragUpdatedEvent>(evt => OnDragUpdated(evt, false));
                 viewport.RegisterCallback<DragPerformEvent>(evt => OnDragPerform(evt, false));
                 viewport.RegisterCallback<DragLeaveEvent>(_ => SetDropFolder(null));
@@ -150,14 +150,14 @@ namespace Orbiters.Mixer.Editor
             if (!string.IsNullOrEmpty(use.Detail)) texts.Add(MixerUi.Text(use.Detail, "mxp-use__detail"));
             row.Add(texts);
             row.tooltip = use.Title + (string.IsNullOrEmpty(use.Detail) ? "" : "\n" + use.Detail) + "\nClick: select · double click: " + (use.Target is GameObject g && g.scene.IsValid() ? "frame in the Scene view" : "open");
-            MixerUi.Press(row, () =>
+            row.RegisterCallback<PointerDownEvent>(evt => RowPress.ClickOrDrag(row, evt, () =>
             {
                 double now = EditorApplication.timeSinceStartup;
-                bool second = lastUsePressed == use.Target && now - lastUsePressTime < 0.4;
-                lastUsePressed = use.Target;
-                lastUsePressTime = now;
+                bool second = lastUseClicked == use.Target && now - lastUseClickTime < 0.4;
+                lastUseClicked = use.Target;
+                lastUseClickTime = now;
                 if (second) Open(use); else GoTo(use);
-            });
+            }, () => use.Target));
             usageRows.Add((row, use.Target));
             return row;
         }

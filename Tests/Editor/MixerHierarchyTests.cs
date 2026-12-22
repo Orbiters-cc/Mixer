@@ -446,15 +446,16 @@ namespace Orbiters.Mixer.Editor.Tests
             int asked = 0;
             try
             {
-                Assert.That(MixerHierarchyWindow.CloseScene(scene, remove: false), Is.False, "an untitled scene cannot be loaded back: Unload is not offered");
-                Assert.That(asked, Is.EqualTo(0));
+                // Set before anything is closed: Unity's own dialog would stop the editor until someone answers it.
                 MixerHierarchyWindow.AskToSaveScene = s => { asked++; return false; };
+                Assert.That(MixerHierarchyWindow.CloseScene(scene, remove: false), Is.False, "Cancel keeps the scene loaded");
+                Assert.That(asked, Is.EqualTo(1), "Unload asked");
                 Assert.That(MixerHierarchyWindow.CloseScene(scene, remove: true), Is.False, "Cancel keeps the scene");
-                Assert.That(asked, Is.EqualTo(1), "the user was asked");
+                Assert.That(asked, Is.EqualTo(2), "Remove asked");
                 Assert.That(scene.IsValid() && scene.isLoaded, Is.True, "the scene and its changes are still there");
                 MixerHierarchyWindow.AskToSaveScene = s => { asked++; return true; };
                 Assert.That(MixerHierarchyWindow.CloseScene(scene, remove: true), Is.True, "Save or Don't Save closes it");
-                Assert.That(asked, Is.EqualTo(2));
+                Assert.That(asked, Is.EqualTo(3));
                 Assert.That(scene.IsValid(), Is.False);
             }
             finally

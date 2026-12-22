@@ -154,7 +154,13 @@ namespace Orbiters.Mixer.Editor
             if (evt.button != 0) return;
             if (item.Path == RecentPath) { ShowRecent(); return; }
             if (item.Path == FavouritesPath) { favouritesFolded = !favouritesFolded; treeDirty = true; RebuildNow(); return; }
-            if (FavouriteOf(item) is ProjectFavourites.Entry favourite) { OpenFavourite(favourite); return; }
+            if (FavouriteOf(item) is ProjectFavourites.Entry favourite)
+            {
+                // A favourite asset may be dragged where it goes, as from the list; a saved search runs at once.
+                if (favourite.IsSearch) OpenFavourite(favourite);
+                else RowPress.ClickOrDrag(element, evt, () => OpenFavourite(favourite), () => AssetDatabase.LoadMainAssetAtPath(favourite.AssetPath));
+                return;
+            }
             // As Unity's tree: a click opens the folder on the right, a double click folds or unfolds it here.
             if (evt.clickCount == 2 && item.HasChildren) { ToggleTree(item.Path, !item.Expanded, evt.altKey); return; }
             Navigate(item.Path);
@@ -408,6 +414,7 @@ namespace Orbiters.Mixer.Editor
             var detail = element.Q<Label>(className: "mxp-row__detail");
             bool heading = item.IsHeading;
             element.EnableInClassList("mxp-row--heading", heading);
+            element.EnableInClassList("mxp-row--cut", !heading && cutPaths.Contains(item.Path));
             name.text = item.Name;
             MixerUi.Show(chevron, !heading);
             MixerUi.Show(picture, !heading);

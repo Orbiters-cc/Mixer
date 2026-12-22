@@ -83,10 +83,20 @@ namespace Orbiters.Mixer.Editor
             ProjectFavourites.Changed -= OnFavouritesChanged;
             ProjectPreviews.Changed -= OnAssetsChanged;
             UnhookUnity();
+            keys?.Stop();
             // A background tab never built its rows: its folds are still the ones kept.
             if (!built) return;
             treeOpen = treeOpenSet.ToList();
             contentOpen = contentOpenSet.ToList();
+        }
+
+        [NonSerialized] private WindowKeys keys;
+
+        // Also once Unity has given back the element focused before, if any.
+        private void OnFocus()
+        {
+            keys?.Hold();
+            root?.schedule.Execute(keys.Hold);
         }
 
         private void OnBecameVisible() { visible = true; MarkAllDirty(); }
@@ -166,9 +176,7 @@ namespace Orbiters.Mixer.Editor
             root.Add(BuildStatusBar());
             toasts = new MixerToasts();
             root.Add(toasts);
-            root.RegisterCallback<KeyDownEvent>(OnKey, TrickleDown.TrickleDown);
-            root.RegisterCallback<ValidateCommandEvent>(OnValidateCommand);
-            root.RegisterCallback<ExecuteCommandEvent>(OnCommand);
+            keys = new WindowKeys(this, OnKey, OnValidateCommand, OnCommand);
             root.schedule.Execute(Tick).Every(100);
             ApplyViewMode();
             built = true;
@@ -307,7 +315,13 @@ namespace Orbiters.Mixer.Editor
             double now = EditorApplication.timeSinceStartup;
             if (pingPath != null && now > pingUntil) { pingPath = null; RefreshContent(); }
             if (AssetContentIndex.Building && now - lastFooter > 0.5) UpdateFooter();
-            if (visible) TickPending();
+            if (visible)
+            {
+                TickPending();
+                keys.Hold();
+                // Something cut or pasted (here or in Unity's Project window): the cut lines' dimmed look.
+                if (UnityAssetClipboard.HasCut != cutShown) ShowCut();
+            }
             if (!visible || !(dirty || treeDirty)) return;
             // Imports come in bursts and every key typed in the search asks again: one rebuild per 80 ms (120 searching).
             if (now - lastRebuild < (Searching ? 0.12 : 0.08)) return;

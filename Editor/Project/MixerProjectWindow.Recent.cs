@@ -22,9 +22,8 @@ namespace Orbiters.Mixer.Editor
         private Label recentSubtitle;
         private readonly List<(VisualElement row, string path)> recentRows = new List<(VisualElement, string)>();
         [NonSerialized] private bool recentDocked, recentPanelDirty = true;
-        private string recentDragPath, lastRecentPressed;
-        private Vector2 recentDragStart;
-        private double lastRecentPressTime;
+        private string lastRecentClicked;
+        private double lastRecentClickTime;
 
         private VisualElement BuildRecentPanel()
         {
@@ -42,8 +41,6 @@ namespace Orbiters.Mixer.Editor
             panel.Add(header);
             recentList = new ScrollView(ScrollViewMode.Vertical);
             recentList.AddToClassList("mxp-usages__list");
-            recentList.RegisterCallback<PointerMoveEvent>(OnRecentPointerMove);
-            recentList.RegisterCallback<PointerUpEvent>(_ => recentDragPath = null);
             panel.Add(recentList);
             panel.AddManipulator(new ContextualMenuManipulator(evt => evt.menu.AppendAction("Forget the recent assets", _ => RecentAssets.Clear())));
             MixerUi.Show(panel, false);
@@ -119,43 +116,21 @@ namespace Orbiters.Mixer.Editor
             texts.Add(MixerUi.Text(System.IO.Path.GetFileName(ParentOf(path)) + " · " + ProjectFiles.Ago(when), "mxp-use__detail"));
             row.Add(texts);
             row.tooltip = path + "\nClick: select and show in its folder · double click: open · drag it where it goes";
-            // Before the press (which stops the event): where a drag would start.
-            row.RegisterCallback<PointerDownEvent>(evt =>
-            {
-                if (evt.button != 0) return;
-                recentDragPath = path;
-                recentDragStart = evt.position;
-            }, TrickleDown.TrickleDown);
-            MixerUi.Press(row, () =>
+            row.RegisterCallback<PointerDownEvent>(evt => RowPress.ClickOrDrag(row, evt, () =>
             {
                 double now = EditorApplication.timeSinceStartup;
-                bool second = lastRecentPressed == path && now - lastRecentPressTime < 0.4;
-                lastRecentPressed = path;
-                lastRecentPressTime = now;
+                bool second = lastRecentClicked == path && now - lastRecentClickTime < 0.4;
+                lastRecentClicked = path;
+                lastRecentClickTime = now;
                 var asset = AssetDatabase.LoadMainAssetAtPath(path);
                 if (asset == null) return;
                 if (second) AssetDatabase.OpenAsset(asset);
                 // The window follows Unity's selection: the asset shows lit in its folder.
                 else Selection.activeObject = asset;
                 SyncRecentRows();
-            });
+            }, () => AssetDatabase.LoadMainAssetAtPath(path)));
             recentRows.Add((row, path));
             return row;
-        }
-
-        private void OnRecentPointerMove(PointerMoveEvent evt)
-        {
-            if (recentDragPath == null) return;
-            if ((evt.pressedButtons & 1) == 0) { recentDragPath = null; return; }
-            if (((Vector2)evt.position - recentDragStart).magnitude < 5f) return;
-            string path = recentDragPath;
-            recentDragPath = null;
-            var asset = AssetDatabase.LoadMainAssetAtPath(path);
-            if (asset == null) return;
-            DragAndDrop.PrepareStartDrag();
-            DragAndDrop.objectReferences = new[] { asset };
-            DragAndDrop.paths = new[] { path };
-            DragAndDrop.StartDrag(asset.name);
         }
 
         private void SyncRecentRows()

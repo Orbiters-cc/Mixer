@@ -26,7 +26,7 @@ namespace Orbiters.Mixer.Editor.Tests
         private FixtureScene fixture;
         private GameObject root, a, b, c;
         private Object[] selectionBefore;
-        private System.Action<Object[], string> dragBefore;
+        private System.Action<Object[]> dragBefore;
         private readonly List<Object[]> dragged = new List<Object[]>();
 
         [SetUp]
@@ -43,16 +43,16 @@ namespace Orbiters.Mixer.Editor.Tests
             c = new GameObject("Reflex C"); c.transform.SetParent(root.transform, false);
             a.AddComponent<Light>();
             b.AddComponent<Light>();
-            dragBefore = MixerHierarchyWindow.StartUnityDrag;
+            dragBefore = RowPress.StartUnityDrag;
             dragged.Clear();
-            MixerHierarchyWindow.StartUnityDrag = (objects, title) => dragged.Add(objects);
+            RowPress.StartUnityDrag = objects => dragged.Add(objects);
             Undo.ClearAll();
         }
 
         [TearDown]
         public void TearDown()
         {
-            MixerHierarchyWindow.StartUnityDrag = dragBefore;
+            RowPress.StartUnityDrag = dragBefore;
             UnityClipboard.ForgetCut();
             Selection.objects = selectionBefore;
             fixture?.Close();
@@ -66,16 +66,16 @@ namespace Orbiters.Mixer.Editor.Tests
         public void APressSelectsAtTheReleaseAsUnitysHierarchy()
         {
             var ids = new List<int> { 1, 2, 3 };
-            Assert.That(HierarchyPress.Selection(2, new[] { 1 }, null, false, false, keepSelection: true), Is.EqualTo(new[] { 2 }), "a plain press on an unselected row: it alone");
-            Assert.That(HierarchyPress.Selection(2, new[] { 1, 2 }, null, false, false, keepSelection: true), Is.EqualTo(new[] { 1, 2 }), "a press on a selected row keeps the selection (a drag of all of it may follow)");
-            Assert.That(HierarchyPress.Selection(2, new[] { 1, 2 }, null, false, false, keepSelection: false), Is.EqualTo(new[] { 2 }), "the release without a drag selects it alone");
-            Assert.That(HierarchyPress.Selection(3, new[] { 1 }, null, false, true, keepSelection: false), Is.EqualTo(new[] { 1, 3 }), "Ctrl adds");
-            Assert.That(HierarchyPress.Selection(1, new[] { 1, 3 }, null, false, true, keepSelection: false), Is.EqualTo(new[] { 3 }), "Ctrl removes");
-            Assert.That(HierarchyPress.Selection(3, new[] { 1 }, ids, true, false, keepSelection: false), Is.EqualTo(ids), "Shift selects the range");
-            Assert.That(HierarchyPress.Dragged(3, new[] { 1, 2 }, null, false, false), Is.EqualTo(new[] { 3 }), "an unselected row drags alone");
-            Assert.That(HierarchyPress.Dragged(2, new[] { 1, 2 }, null, false, false), Is.EqualTo(new[] { 1, 2 }), "a selected row drags the selection");
-            Assert.That(HierarchyPress.Dragged(3, new[] { 1 }, null, false, true), Is.EqualTo(new[] { 1, 3 }), "Ctrl+drag of an unselected row drags it with the selection");
-            Assert.That(HierarchyPress.Dragged(1, new[] { 1, 2 }, null, false, true), Is.EqualTo(new[] { 1 }), "Ctrl+drag of a selected row (which the click would remove) drags it alone");
+            Assert.That(RowPress.Selection(2, new[] { 1 }, null, false, false, keepSelection: true), Is.EqualTo(new[] { 2 }), "a plain press on an unselected row: it alone");
+            Assert.That(RowPress.Selection(2, new[] { 1, 2 }, null, false, false, keepSelection: true), Is.EqualTo(new[] { 1, 2 }), "a press on a selected row keeps the selection (a drag of all of it may follow)");
+            Assert.That(RowPress.Selection(2, new[] { 1, 2 }, null, false, false, keepSelection: false), Is.EqualTo(new[] { 2 }), "the release without a drag selects it alone");
+            Assert.That(RowPress.Selection(3, new[] { 1 }, null, false, true, keepSelection: false), Is.EqualTo(new[] { 1, 3 }), "Ctrl adds");
+            Assert.That(RowPress.Selection(1, new[] { 1, 3 }, null, false, true, keepSelection: false), Is.EqualTo(new[] { 3 }), "Ctrl removes");
+            Assert.That(RowPress.Selection(3, new[] { 1 }, ids, true, false, keepSelection: false), Is.EqualTo(ids), "Shift selects the range");
+            Assert.That(RowPress.Dragged(3, new[] { 1, 2 }, null, false, false), Is.EqualTo(new[] { 3 }), "an unselected row drags alone");
+            Assert.That(RowPress.Dragged(2, new[] { 1, 2 }, null, false, false), Is.EqualTo(new[] { 1, 2 }), "a selected row drags the selection");
+            Assert.That(RowPress.Dragged(3, new[] { 1 }, null, false, true), Is.EqualTo(new[] { 1, 3 }), "Ctrl+drag of an unselected row drags it with the selection");
+            Assert.That(RowPress.Dragged(1, new[] { 1, 2 }, null, false, true), Is.EqualTo(new[] { 1 }), "Ctrl+drag of a selected row (which the click would remove) drags it alone");
         }
 
         [Test]

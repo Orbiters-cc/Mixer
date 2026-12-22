@@ -281,6 +281,8 @@ namespace Orbiters.Mixer.Editor
             uploaded.EnableInClassList("mxh-avatar__name--note", facts?.UploadedName == null);
             uploaded.tooltip = facts?.UploadedName != null ? "Its name on VRChat (" + facts.BlueprintId + ")" : facts?.BlueprintId;
             var info = CustomBaseOf(row);
+            // Said here too: a narrow row shows no pill for it.
+            if (!string.IsNullOrEmpty(info?.Name)) uploaded.tooltip = (string.IsNullOrEmpty(uploaded.tooltip) ? "" : uploaded.tooltip + "\n") + "Custom base: " + info.Name;
             var customBase = view.CustomBase;
             MixerUi.Show(customBase, info != null && !string.IsNullOrEmpty(info.Name));
             if (info != null)
@@ -308,6 +310,119 @@ namespace Orbiters.Mixer.Editor
                 visibility.tooltip = shared ? "Public on VRChat: anyone can find and wear it" : "Private on VRChat: only its owner can wear it";
             }
             MixerUi.Show(view.Link, facts?.Link != null);
+        }
+
+        // ---- An avatar row's widths ---------------------------------------------------------------------------------
+
+        // The drop field: up to DropWide with its words (down to DropLabelled), then a square of its icon as tall as the
+        // picture, then a smaller square while the names are still cut short. The picture gives a little too, last.
+        internal const float DropWide = 132f, DropLabelled = 96f, AvatarPictureSize = 60f, SmallPicture = 48f, SmallSquare = 32f;
+        // A custom base's name shorter than this says nothing: its pill gives way.
+        private const float BaseReadable = 48f, NameReadable = 24f;
+        // A stopped update's chip never gets narrower (hierarchy.uss: .mxh-update--stopped).
+        private const float StoppedChipWidth = 76f;
+
+        /// <summary>
+        /// Shares an avatar row between its picture, its lines and the drop field: the lines get what they need before the
+        /// drop field gets more than a square, and on each line the pills and details give way before the name. Worked out
+        /// from the texts' own widths, so the result never depends on what the row showed before; a no-op when nothing
+        /// changed. Called at each bind and when the layout of a part changes (the window's width, a rank that arrives).
+        /// </summary>
+        private static void FitAvatarRow(RowView view)
+        {
+            bool avatar = view.Avatar.style.display.value != DisplayStyle.None;
+            if (!avatar)
+            {
+                if (!view.Fitted) return;
+                view.Fitted = false;
+                view.Picture.style.width = view.Picture.style.height = view.Thumbnail.style.width = view.Thumbnail.style.height = StyleKeyword.Null;
+                foreach (var part in new VisualElement[] { view.PrefabBadge, view.Badges, view.Components }) GiveWay(part, false);
+                return;
+            }
+            var row = view.Body.parent;
+            float room = row.contentRect.width;
+            if (row.panel == null || float.IsNaN(room) || room <= 0f) return;
+            view.Fitted = true;
+            bool drops = view.Drop.style.display.value != DisplayStyle.None;
+            // What the row's other parts (indent, arrow, active box, switches) leave the three of them.
+            foreach (var part in row.Children())
+            {
+                if (part.style.display.value == DisplayStyle.None) continue;
+                room -= part.resolvedStyle.marginLeft + part.resolvedStyle.marginRight;
+                if (part != view.Body && part != view.Picture && part != view.Drop) room -= part.layout.width;
+            }
+
+            float name = view.Name.style.display.value == DisplayStyle.None ? NameRoom : Natural(view.Name); // a rename's field
+            float prefab = Natural(view.PrefabBadge), badges = Natural(view.Badges), components = Natural(view.Components);
+            var names = view.Uploaded.parent;
+            float padding = names.resolvedStyle.paddingRight;
+            float uploaded = Natural(view.Uploaded), customBase = Natural(view.CustomBase), update = Natural(view.AvatarUpdate);
+            float rank = Natural(view.Rank), visibility = Natural(view.Visibility), visibilityText = Natural(view.VisibilityText), link = Natural(view.Link);
+
+            float lines = Mathf.Max(name + badges + components, Mathf.Max(uploaded + customBase + update, rank + visibility + link) + padding);
+            // What must stay readable: NameRoom of each name, the update's button, the rank.
+            float chip = StoppedChip(view.AvatarUpdate) ? Mathf.Min(update, StoppedChipWidth) : update;
+            float least = Mathf.Max(Mathf.Min(name, NameRoom), Mathf.Max(Mathf.Min(uploaded, NameRoom - chip) + chip, rank) + padding);
+            float drop = 0f;
+            if (drops)
+            {
+                drop = Mathf.Min(room - AvatarPictureSize - lines, DropWide);
+                if (drop < DropLabelled) drop = Mathf.Clamp(room - AvatarPictureSize - least, SmallSquare, AvatarPictureSize);
+            }
+            float picture = Mathf.Clamp(room - drop - least, SmallPicture, AvatarPictureSize);
+            float body = room - drop - picture;
+            if (drops)
+            {
+                view.Drop.style.width = drop;
+                view.Drop.style.height = Mathf.Min(drop, AvatarPictureSize);
+                view.Drop.EnableInClassList("mxh-drop--square", drop < DropLabelled);
+            }
+            view.Picture.style.width = view.Picture.style.height = view.Thumbnail.style.width = view.Thumbnail.style.height = picture;
+
+            // The name's line: "prefab" goes first (the name's blue says it too), then the other badges, then the components.
+            float line = name + badges + components;
+            GiveWay(view.PrefabBadge, line > body);
+            if (line > body) line -= prefab;
+            GiveWay(view.Badges, line > body);
+            if (line > body) line = name + components;
+            GiveWay(view.Components, line > body);
+
+            // Its name on VRChat, its custom base (shortened, then gone) and that base's update, which stays: it is a button.
+            body -= padding;
+            GiveWay(view.Uploaded, chip > 0f && body - chip < Mathf.Min(uploaded, NameReadable));
+            float left = body - uploaded - update;
+            GiveWay(view.CustomBase, left < Mathf.Min(customBase, BaseReadable));
+
+            // The rank stays; "Public" or "Private" becomes its icon alone, then the link goes, then that icon.
+            float facts = rank + visibility + link;
+            GiveWay(view.VisibilityText, facts > body);
+            if (facts > body) facts -= visibilityText;
+            GiveWay(view.Link, facts > body);
+            if (facts > body) facts -= link;
+            GiveWay(view.Visibility, facts > body);
+        }
+
+        // Out of the line but still laid out (hidden, absolute), so its own width stays known. Set on the part, not through
+        // a class: it counts in the layout pass that is running.
+        private static void GiveWay(VisualElement part, bool gone)
+        {
+            part.style.position = gone ? Position.Absolute : new StyleEnum<Position>(StyleKeyword.Null);
+            part.style.visibility = gone ? Visibility.Hidden : new StyleEnum<Visibility>(StyleKeyword.Null);
+        }
+
+        // The width a part takes when nothing shortens it, its margins included; 0 when it is not shown.
+        private static float Natural(VisualElement part)
+        {
+            var style = part.resolvedStyle;
+            if (style.display == DisplayStyle.None) return 0f;
+            float width = style.marginLeft + style.marginRight;
+            if (part is Label label)
+                return width + style.paddingLeft + style.paddingRight + (string.IsNullOrEmpty(label.text) ? 0f
+                    : Mathf.Ceil(label.MeasureTextSize(label.text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined).x));
+            if (part.childCount == 0 || part.ClassListContains("mx-icon-button")) return width + part.layout.width;
+            width += style.paddingLeft + style.paddingRight + style.borderLeftWidth + style.borderRightWidth;
+            foreach (var child in part.Children()) width += Natural(child);
+            return width;
         }
 
         // A custom base's description per avatar root, kept until a custom base is applied or reset (CustomBases.Changed)
@@ -463,7 +578,7 @@ namespace Orbiters.Mixer.Editor
         {
             public const int ComponentIcons = 4;
             public MixerIndent Indent;
-            public VisualElement Chevron, Dot, Badges, Components, Pick, Eye, Active, Line, Line2, Extras, Drop, Bones, Refit, Switches, Avatar, VrchatMark;
+            public VisualElement Body, Picture, Chevron, Dot, Badges, Components, Pick, Eye, Active, Line, Line2, Extras, Drop, Bones, Refit, Switches, Avatar, VrchatMark;
             public Image Icon, Thumbnail;
             public VectorIcon Glyph, PickIcon, EyeIcon;
             public Label Name, Detail, DropText;
@@ -490,6 +605,8 @@ namespace Orbiters.Mixer.Editor
             // What the row was last bound to, in which refresh: a second bind of the same pass is skipped.
             public int Generation = -1, Index = -1;
             public HierarchyRow Row;
+            // An avatar row's widths are set on the row's parts (FitAvatarRow).
+            public bool Fitted;
 
             public static RowView Of(VisualElement row)
             {
@@ -498,6 +615,8 @@ namespace Orbiters.Mixer.Editor
                     Indent = row.Q<MixerIndent>(className: "mxh-row__indent"),
                     Chevron = row.Q(className: "mxh-row__chevron"),
                     Dot = row.Q(className: "mxh-row__dot"),
+                    Body = row.Q(className: "mxh-row__body"),
+                    Picture = row.Q(className: "mxh-row__picture"),
                     Icon = row.Q<Image>(className: "mxh-row__icon"),
                     Glyph = row.Q<VectorIcon>(className: "mxh-row__glyph"),
                     Thumbnail = row.Q<Image>(className: "mxh-row__thumbnail"),
@@ -567,6 +686,8 @@ namespace Orbiters.Mixer.Editor
                 MixerUi.Show(view.More, false);
                 view.Components.Add(view.More);
                 row.userData = view;
+                foreach (var part in new[] { row, view.Drop, view.Switches, view.Badges, view.Components, view.Uploaded, view.CustomBase, view.AvatarUpdate, view.Rank, view.Visibility, view.Link })
+                    part.RegisterCallback<GeometryChangedEvent>(_ => FitAvatarRow(view));
                 return view;
             }
         }

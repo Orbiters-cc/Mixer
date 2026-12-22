@@ -301,10 +301,12 @@ namespace Orbiters.Mixer.Editor
                 shown.Dismissal.ExecuteLater(error ? 7000 : 2600);
                 return;
             }
-            var toast = new VisualElement();
+            // A note is read, not clicked (but for its close button): what lies under it stays in reach. "Cut Hat" over a row
+            // took the click that was to choose where Ctrl+V pastes.
+            var toast = new VisualElement { pickingMode = PickingMode.Ignore };
             toast.AddToClassList("mx-toast");
             if (error) toast.AddToClassList("mx-toast--error");
-            var icon = new VectorIcon(error ? IconGlyph.Close : IconGlyph.Check);
+            var icon = new VectorIcon(error ? IconGlyph.Close : IconGlyph.Check) { pickingMode = PickingMode.Ignore };
             icon.AddToClassList("mx-toast__icon");
             toast.Add(icon);
             toast.Add(MixerUi.Text(text, "mx-toast__text"));

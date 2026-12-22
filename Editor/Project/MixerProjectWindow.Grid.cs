@@ -161,7 +161,7 @@ namespace Orbiters.Mixer.Editor
             rename.AddToClassList("mxp-tile__rename");
             MixerUi.Show(rename, false);
             tile.Add(rename);
-            tile.RegisterCallback<PointerDownEvent>(evt => OnItemPointerDown(TileIndex(tile), evt));
+            tile.RegisterCallback<PointerDownEvent>(evt => OnItemPointerDown(tile, TileIndex(tile), evt));
             rename.RegisterCallback<FocusOutEvent>(_ => CommitRename(rename, true));
             rename.RegisterCallback<KeyDownEvent>(evt =>
             {
@@ -189,6 +189,7 @@ namespace Orbiters.Mixer.Editor
             MixerUi.Show(expand, item.HasSubAssets);
             expand.EnableInClassList("mxp-tile__expand--open", item.Expanded);
             tile.EnableInClassList("mxp-tile--subasset", item.IsSubAsset);
+            tile.EnableInClassList("mxp-tile--cut", cutPaths.Contains(item.Path));
             var target = tile.Q(className: "mxp-tile__target");
             MixerUi.Show(target, !item.IsFolder && !item.IsSubAsset);
             target.EnableInClassList("mxp-row__target--on", usagePath == item.Path);

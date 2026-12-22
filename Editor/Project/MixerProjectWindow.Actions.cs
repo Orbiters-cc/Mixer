@@ -28,7 +28,7 @@ namespace Orbiters.Mixer.Editor
         // Not kept across a script reload: what they wait for (a rename's field, a create's poll, a drag) is gone then.
         [NonSerialized] private string renamingPath;
         [NonSerialized] private bool creating;
-        [NonSerialized] private string dragFrom, dropFolder, pingPath;
+        [NonSerialized] private string dropFolder, pingPath;
         private double pingUntil;
         // Scripts and assembly definitions Unity's create items just made, with the name written in them: renamed in
         // place, their class (or assembly) takes the new name, as Unity's own naming gives it.
@@ -61,28 +61,25 @@ namespace Orbiters.Mixer.Editor
         {
             var item = Row(index);
             if (item == null || item.IsHeading) return;
-            int from = range ? IndexOf(anchor) : -1;
-            if (range && from >= 0)
-            {
-                picked.Clear();
-                for (int i = Mathf.Min(from, index); i <= Mathf.Max(from, index); i++)
-                    if (!rows[i].IsHeading) picked.Add(rows[i].Path);
-            }
-            else if (toggle)
-            {
-                if (!picked.Remove(item.Path)) picked.Add(item.Path);
-                anchor = item.Path;
-            }
-            else
-            {
-                picked.Clear();
-                picked.Add(item.Path);
-                anchor = item.Path;
-            }
+            var span = range ? RangeTo(index) : null;
+            var lit = RowPress.Selection(item.Path, picked, span, range, toggle, keepSelection: false);
+            picked.Clear();
+            picked.UnionWith(lit);
+            if (span == null) anchor = item.Path;
             cursor = item.Path;
             PushSelection();
             RefreshContent();
             UpdateFooter();
+        }
+
+        // The lines from the anchor to index (a Shift+click's range), or null without an anchor.
+        private List<string> RangeTo(int index)
+        {
+            int from = IndexOf(anchor);
+            if (from < 0 || index < 0) return null;
+            var paths = new List<string>();
+            for (int i = Mathf.Min(from, index); i <= Mathf.Max(from, index); i++) if (!rows[i].IsHeading) paths.Add(rows[i].Path);
+            return paths;
         }
 
         // By instance id, as Unity's window selects: nothing is loaded for it (Ctrl+A over thousands of models).
@@ -102,11 +99,23 @@ namespace Orbiters.Mixer.Editor
             PublishSelection(ids.ToArray());
         }
 
-        private void OnRowPointerDown(VisualElement element, PointerDownEvent evt) => OnItemPointerDown(content.ItemOf(element), evt);
+        private void OnRowPointerDown(VisualElement element, PointerDownEvent evt) => OnItemPointerDown(element, content.ItemOf(element), evt);
 
-        // A press on a line of the list or a tile of the grid.
-        private void OnItemPointerDown(int index, PointerDownEvent evt)
+        // A press on a line or a tile waiting for its release (a click) or a drag.
+        private struct PendingPress
         {
+            public string Path;
+            public bool Shift, Action;
+            public VisualElement Element;
+        }
+        [NonSerialized] private PendingPress press;
+
+        // A press on a line of the list or a tile of the grid. As Unity's window: it selects nothing yet. A release over the
+        // same line selects (OnViewportPointerUp); a drag carries the line, or the lines lit up it is one of, and leaves the
+        // selection (and the Inspector) as it is.
+        private void OnItemPointerDown(VisualElement element, int index, PointerDownEvent evt)
+        {
+            EndPress();
             var item = Row(index);
             if (item == null || item.IsHeading) return;
             if (renamingPath != null && item.Path == renamingPath) return;
@@ -118,11 +127,8 @@ namespace Orbiters.Mixer.Editor
             }
             if (evt.button != 0) return;
             if (evt.clickCount == 2) { Activate(item); evt.StopPropagation(); return; }
-            if (evt.shiftKey && IndexOf(anchor) >= 0) Pick(index, true, false);
-            else if (evt.ctrlKey || evt.commandKey) Pick(index, false, true);
-            else if (!picked.Contains(item.Path) || picked.Count == 1) Pick(index, false, false);
-            else { cursor = anchor = item.Path; RefreshContent(); }
-            dragFrom = item.Path;
+            press = new PendingPress { Path = item.Path, Shift = evt.shiftKey && IndexOf(anchor) >= 0, Action = evt.ctrlKey || evt.commandKey, Element = element };
+            element.AddToClassList(MixerUi.PressedClass);
             dragStart = evt.position;
         }
 
@@ -181,8 +187,7 @@ namespace Orbiters.Mixer.Editor
 
         private void OnKey(KeyDownEvent evt)
         {
-            if (renamingPath != null) return;
-            if (evt.target is VisualElement target && (target == searchField || searchField.Contains(target))) return;
+            if (InTextField(evt)) return;
             int current = IndexOf(cursor);
             bool command = evt.ctrlKey || evt.commandKey;
             switch (evt.keyCode)
@@ -214,6 +219,9 @@ namespace Orbiters.Mixer.Editor
                     else if (!Searching && !showRecent && folder != "Assets" && folder != PackagesPath) Navigate(packageNames.ContainsKey(folder) ? PackagesPath : ParentOf(folder));
                     break;
                 case KeyCode.D: if (!command) return; DuplicatePicked(); break;
+                case KeyCode.C: if (!command) return; CopyPicked(); break;
+                case KeyCode.X: if (!command) return; CutPicked(); break;
+                case KeyCode.V: if (!command) return; Paste(); break;
                 case KeyCode.A:
                     if (!command) return;
                     picked.Clear();
@@ -224,7 +232,8 @@ namespace Orbiters.Mixer.Editor
                     break;
                 case KeyCode.F: if (!command) return; searchField.Q(TextField.textInputUssName)?.Focus(); break;
                 case KeyCode.Escape:
-                    if (usagePath != null) CloseUsages();
+                    if (UnityAssetClipboard.HasCut) { UnityAssetClipboard.Forget(); ShowCut(); }
+                    else if (usagePath != null) CloseUsages();
                     else { picked.Clear(); cursor = null; RefreshContent(); UpdateFooter(); }
                     break;
                 default:
@@ -581,7 +590,8 @@ namespace Orbiters.Mixer.Editor
                 evt.menu.AppendAction("Delete", _ => DeletePicked(), whenWritable);
                 evt.menu.AppendAction("Copy Path", _ => CopyPaths());
                 evt.menu.AppendAction("Copy", _ => CopyPicked());
-                evt.menu.AppendAction("Paste", _ => Paste(), ClipboardPaths().Count > 0 && ProjectFiles.IsWritable(target) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+                evt.menu.AppendAction("Cut", _ => CutPicked(), whenWritable);
+                evt.menu.AppendAction(PasteName, _ => Paste(), UnityAssetClipboard.Objects.Count > 0 && ProjectFiles.IsWritable(target) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
                 evt.menu.AppendAction("Reimport", _ => { foreach (string path in PickedRoots()) AssetDatabase.ImportAsset(path, ImportAssetOptions.ImportRecursive); });
                 evt.menu.AppendAction("Import New Asset…", _ => ImportNewAsset(target), ProjectFiles.IsWritable(target) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
                 AppendFavouriteActions(evt.menu, item);
@@ -590,7 +600,7 @@ namespace Orbiters.Mixer.Editor
                 AppendUnityAssetsMenu(evt.menu);
                 evt.menu.AppendSeparator();
             }
-            else if (ClipboardPaths().Count > 0) evt.menu.AppendAction("Paste", _ => Paste(), ProjectFiles.IsWritable(target) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
+            else if (UnityAssetClipboard.Objects.Count > 0) evt.menu.AppendAction(PasteName, _ => Paste(), ProjectFiles.IsWritable(target) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
             if (item == null || item.IsHeading) evt.menu.AppendAction("Import New Asset…", _ => ImportNewAsset(target), ProjectFiles.IsWritable(target) ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
             AppendCreateMenu(evt.menu, target);
             if (!Searching && !showRecent)
@@ -628,32 +638,42 @@ namespace Orbiters.Mixer.Editor
 
         private void OnViewportPointerMove(PointerMoveEvent evt)
         {
-            if (dragFrom == null) return;
+            if (press.Path == null) return;
             // A release outside the window never came back as a pointer up: a move without the button held is no drag.
             if ((evt.pressedButtons & 1) == 0) { EndDrag(); return; }
-            if (((Vector2)evt.position - dragStart).magnitude < 5f) return;
+            if (((Vector2)evt.position - dragStart).magnitude < RowPress.DragDistance) return;
             StartDrag();
+        }
+
+        private void OnViewportPointerUp(PointerUpEvent evt)
+        {
+            var pressed = press;
+            EndDrag();
+            if (evt.button != 0 || pressed.Path == null) return;
+            int index = ItemAtPoint(evt.position);
+            if (Row(index)?.Path == pressed.Path) Pick(index, pressed.Shift, pressed.Action && !pressed.Shift);
         }
 
         // Unity's own drag and drop: the assets land in Inspector fields, the Scene and Hierarchy, the Animator, and here
         // on a folder (a move). What lies in a folder also dragged goes with it, not on its own.
         private void StartDrag()
         {
-            string from = dragFrom;
-            dragFrom = null;
-            var paths = picked.Contains(from) ? Topmost(picked.Where(p => !packageNames.ContainsKey(p))) : new List<string> { from };
-            var objects = paths.Select(ObjectOf).Where(o => o != null).ToArray();
-            if (objects.Length == 0) return;
-            DragAndDrop.PrepareStartDrag();
-            DragAndDrop.objectReferences = objects;
-            // A sub-asset travels as its object only (a mesh into a field), not as its file.
-            DragAndDrop.paths = paths.Where(p => p.IndexOf(ProjectFiles.SubAssetMark) < 0).ToArray();
-            DragAndDrop.StartDrag(objects.Length == 1 ? objects[0].name : "<Multiple>");
+            var pressed = press;
+            EndPress();
+            var carried = RowPress.Dragged(pressed.Path, picked, pressed.Shift ? RangeTo(IndexOf(pressed.Path)) : null, pressed.Shift, pressed.Action && !pressed.Shift);
+            var objects = Topmost(carried.Where(p => p == pressed.Path || !packageNames.ContainsKey(p))).Select(ObjectOf).Where(o => o != null).ToArray();
+            if (objects.Length > 0) RowPress.StartUnityDrag(objects);
+        }
+
+        private void EndPress()
+        {
+            press.Element?.RemoveFromClassList(MixerUi.PressedClass);
+            press = default;
         }
 
         private void EndDrag()
         {
-            dragFrom = null;
+            EndPress();
             SetDropFolder(null);
         }
 

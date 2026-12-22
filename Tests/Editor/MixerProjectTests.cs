@@ -18,7 +18,7 @@ namespace Orbiters.Mixer.Editor.Tests
     /// content index, where assets and blendshapes are used; the window driven without showing it (a popup far off
     /// screen): folder clicks leaving Unity's selection, folding in place, the create buttons, search, delete and
     /// duplicate. The fixture is a folder of Assets and an untitled scene, both removed afterwards; the user's favourites,
-    /// recent assets, search switches and copied assets are put back as they were.
+    /// recent assets, search switches are put back as they were.
     /// </summary>
     public sealed class MixerProjectTests
     {
@@ -26,13 +26,11 @@ namespace Orbiters.Mixer.Editor.Tests
         private static readonly string FavouritesFile = Path.Combine("UserSettings", "Orbiters", "Mixer", "favourites.json");
         private static readonly string RecentFile = Path.Combine("Library", "Orbiters", "Mixer", "recent.json");
         private static readonly string[] Prefs = { "Orbiters.Mixer.Search.Project.Regex", "Orbiters.Mixer.Search.Project.MatchCase" };
-        private const string ClipboardKey = "Orbiters.Mixer.Project.Clipboard";
         private Scene scene, activeBefore;
         private Object[] selectionBefore;
         private Func<string, string, bool> askBefore;
         private byte[] favouritesBefore, recentBefore;
         private readonly Dictionary<string, bool?> prefsBefore = new Dictionary<string, bool?>();
-        private string clipboardBefore;
 
         [SetUp]
         public void SetUp()
@@ -43,7 +41,6 @@ namespace Orbiters.Mixer.Editor.Tests
             favouritesBefore = File.Exists(FavouritesFile) ? File.ReadAllBytes(FavouritesFile) : null;
             recentBefore = File.Exists(RecentFile) ? File.ReadAllBytes(RecentFile) : null;
             foreach (string key in Prefs) prefsBefore[key] = EditorPrefs.HasKey(key) ? EditorPrefs.GetBool(key) : (bool?)null;
-            clipboardBefore = SessionState.GetString(ClipboardKey, "");
             if (AssetDatabase.IsValidFolder(Root)) AssetDatabase.DeleteAsset(Root);
             Toolkit.Editor.Meshes.MeshAssets.EnsureFolder(Root + "/Sub/Deep");
             AssetDatabase.CreateAsset(new AnimationClip(), Root + "/Walk.anim");
@@ -62,7 +59,7 @@ namespace Orbiters.Mixer.Editor.Tests
             Restore(FavouritesFile, favouritesBefore, typeof(ProjectFavourites));
             Restore(RecentFile, recentBefore, typeof(RecentAssets));
             foreach (var pair in prefsBefore) { if (pair.Value.HasValue) EditorPrefs.SetBool(pair.Key, pair.Value.Value); else EditorPrefs.DeleteKey(pair.Key); }
-            SessionState.SetString(ClipboardKey, clipboardBefore);
+            UnityAssetClipboard.Forget();
         }
 
         // The file as it was, and its class reading it again (its list is kept in memory).

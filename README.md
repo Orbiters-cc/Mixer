@@ -6,6 +6,22 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.5 — 2026-12-22
+
+- **Project: dragging an asset no longer changes the selection.** As in Unity's Project window, a click selects when the
+  button is released; a drag carries the asset (or all the selected ones when it is one of them) and leaves the
+  selection alone. So a material, prefab or texture goes straight into a field of the Inspector, without locking it.
+  The same from the list, the icons, a search, the recent assets, the favourites and the places an asset is used.
+- **Hierarchy: Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+Shift+V always answer.** Copy an object, click another and paste beside it
+  (Ctrl+V) or inside it (Ctrl+Shift+V). They did nothing when no part of the window held the keyboard, where F2 and
+  Ctrl+D worked.
+- **Project: copy, cut and paste as in Unity's Project window.** Ctrl+C, Ctrl+X and Ctrl+V share Unity's own clipboard, so
+  what one window copied the other pastes. Cut is new, with the keyboard and in the right-click menu: the asset shows
+  dimmed until Paste moves it, and Escape forgets it. Materials and meshes inside a model can be copied out too.
+- **Hierarchy: an avatar's name stays readable in a narrow window.** The "Drop anything" field gets narrower, down to a square
+  with its icon, and the badges give way before the names.
+- **Notes no longer block clicks.** "Copied…" and "Cut…" at the bottom of a window let you click the lines under them.
+
 ## 0.3.4 — 2026-12-15
 
 - The Hierarchy now shows why an update stopped. Choose Details to reopen a blocked package, Answer to continue a waiting update, or Retry after a failed download.
