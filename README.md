@@ -13,7 +13,7 @@ mesh asset when you commit.
   a commit, a join, a capture or a bake ends (counts and durations). The names of your objects, assets, scenes, avatars and
   branches are taken out, then everything the other tools remove. A card in Mixer and in the Mixer Hierarchy says so once,
   and nothing is sent before you saw it. Turn it off there, or in Orbiters settings under **Mixer · Diagnostics**.
-- Needs Orbiters Toolkit 0.5.34.
+- Needs Orbiters Toolkit 0.5.35.
 
 ## 0.3.5 — 2026-12-22
 

@@ -14,7 +14,7 @@
   },
   "gitDependencies": {},
   "vpmDependencies": {
-    "orbiters.toolkit": ">=0.5.34 <0.6.0"
+    "orbiters.toolkit": ">=0.5.35 <0.6.0"
   },
   "author": {
     "name": "blackorbit",
