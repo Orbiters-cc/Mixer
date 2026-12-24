@@ -111,6 +111,9 @@ namespace Orbiters.Mixer.Editor
             BuildRenderPage(pageRoots[4]);
             targetsBox = MixerUi.Box("mx-targets");
             scroll.Add(targetsBox);
+            var diagnostics = MixerIssueReporter.Notice();
+            diagnostics.AddToClassList("mx-diagnostics");
+            root.Add(diagnostics);
             BuildFooter();
             toasts = new MixerToasts();
             root.Add(toasts);
@@ -311,6 +314,7 @@ namespace Orbiters.Mixer.Editor
             }
             catch (Exception e)
             {
+                MixerIssueReporter.Failed("A mesh could not be edited", e);
                 toasts.Show(e.Message, true);
             }
         }

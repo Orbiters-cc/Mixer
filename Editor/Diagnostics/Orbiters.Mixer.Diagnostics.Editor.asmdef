@@ -1,0 +1,11 @@
+{
+  "name": "Orbiters.Mixer.Diagnostics.Editor",
+  "rootNamespace": "Orbiters.Mixer.Editor",
+  "references": [
+    "Orbiters.Toolkit.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "autoReferenced": false
+}

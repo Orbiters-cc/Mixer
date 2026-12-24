@@ -338,7 +338,7 @@ namespace Orbiters.Mixer.Editor
             target = target ?? CreateTarget();
             if (!CanCreateIn(target)) return null;
             string path = AssetDatabase.GUIDToAssetPath(AssetDatabase.CreateFolder(target, "New Folder"));
-            if (string.IsNullOrEmpty(path)) { toasts.Show("No folder could be made in " + target + ".", true); return null; }
+            if (string.IsNullOrEmpty(path)) { MixerIssueReporter.Failed("Mixer Project: no folder could be made"); toasts.Show("No folder could be made in " + target + ".", true); return null; }
             Created(path, selectInUnity: false);
             return path;
         }
@@ -507,7 +507,7 @@ namespace Orbiters.Mixer.Editor
                 AssetDatabase.ImportAsset(path);
                 return wanted;
             }
-            catch (Exception e) { toasts.Show("Could not name " + System.IO.Path.GetFileName(path) + "'s class: " + e.Message, true); return written; }
+            catch (Exception e) { MixerIssueReporter.Failed("Mixer Project: a new script's class could not be named", e); toasts.Show("Could not name " + System.IO.Path.GetFileName(path) + "'s class: " + e.Message, true); return written; }
         }
 
         // ---- Delete, duplicate, copy ----------------------------------------------------------------------------------
@@ -813,7 +813,7 @@ namespace Orbiters.Mixer.Editor
                 }
                 string destination = AssetDatabase.GenerateUniqueAssetPath(target + "/" + name);
                 try { FileUtil.CopyFileOrDirectory(file, FileUtil.GetPhysicalPath(destination)); made.Add(destination); }
-                catch (Exception e) { toasts.Show("Could not copy " + name + ": " + e.Message, true); }
+                catch (Exception e) { MixerIssueReporter.Failed("Mixer Project: a copy failed", e); toasts.Show("Could not copy " + name + ": " + e.Message, true); }
             }
             if (made.Count == 0) return;
             AssetDatabase.Refresh();
@@ -845,7 +845,7 @@ namespace Orbiters.Mixer.Editor
                     }
                     if (PrefabUtility.SaveAsPrefabAssetAndConnect(go, path, InteractionMode.UserAction) != null) made.Add(path);
                 }
-                catch (Exception e) { toasts.Show("Could not save " + go.name + " as a prefab: " + e.Message, true); }
+                catch (Exception e) { MixerIssueReporter.Failed("Mixer Project: an object could not be saved as a prefab", e); toasts.Show("Could not save " + go.name + " as a prefab: " + e.Message, true); }
             }
             AfterDrop(target, made);
         }

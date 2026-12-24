@@ -90,6 +90,7 @@ namespace Orbiters.Mixer.Editor
             }
             catch (Exception e)
             {
+                MixerIssueReporter.Failed("A render could not be saved", e);
                 toasts.Show("Could not save " + Path.GetFileName(path) + ": " + e.Message, true);
             }
         }

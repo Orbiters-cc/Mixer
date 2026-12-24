@@ -254,6 +254,9 @@ namespace Orbiters.Mixer.Editor.Capture
             }
             if (checking.Status == TaskStatus.RanToCompletion) Check = checking.Result;
             Finish(cancelRequested ? Phase.Cancelled : Phase.Done);
+            if (State == Phase.Done)
+                MixerIssueReporter.Done("Capture: " + FrameCount + " frames at " + Settings.Width + "×" + Settings.Height + " in " + clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) +
+                                        " s, self-check " + (Check == null ? "not run" : Check.Passed ? "passed" : "found " + Check.Problems.Count + " problems"));
             if (Check != null)
                 Debug.Log("[Mixer capture] " + FrameCount + " frames of " + SceneName + " at " + Settings.Width + "×" + Settings.Height + ", post " +
                           CaptureSettings.PostId(Settings.Post) + " → " + Folder + "\nSelf-check: " + Check + (Check.Problems.Count > 0 ? "\n" + string.Join("\n", Check.Problems) : ""));

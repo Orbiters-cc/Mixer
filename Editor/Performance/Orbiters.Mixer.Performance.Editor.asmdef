@@ -6,6 +6,7 @@
     "Orbiters.Mixer.Editor",
     "Orbiters.Toolkit",
     "Orbiters.Toolkit.Editor",
+    "Orbiters.Mixer.Diagnostics.Editor",
     "Orbiters.Toolkit.Editor.VRChat",
     "Orbiters.Contracts",
     "VRC.SDK3A",

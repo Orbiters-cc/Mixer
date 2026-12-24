@@ -360,6 +360,7 @@ namespace Orbiters.Mixer.Editor.Capture
             }
             catch (Exception e)
             {
+                MixerIssueReporter.Failed("The capture's preview failed", e);
                 toasts.Show("Preview failed: " + e.Message, true);
             }
             stageStatus.EnableInClassList("mx-stage__status--over", true);
@@ -387,6 +388,7 @@ namespace Orbiters.Mixer.Editor.Capture
             }
             catch (Exception e)
             {
+                MixerIssueReporter.Failed("A capture could not start", e);
                 toasts.Show("Capture could not start: " + e.Message, true);
             }
             Refresh();

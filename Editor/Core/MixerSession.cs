@@ -411,6 +411,7 @@ namespace Orbiters.Mixer.Editor
             var root = RootOf(target.Renderer);
             EndSession(target, asset, deleteAutosave: true, notify: false);
             AvatarMeshEdits.NotifyApplied(root);
+            MixerIssueReporter.Done("Commit: " + asset.vertexCount + " vertices, " + asset.blendShapeCount + " shapes" + (skinned != null ? ", skinned" : string.Empty));
             return asset;
         }
 

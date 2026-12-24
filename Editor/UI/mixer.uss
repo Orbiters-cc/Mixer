@@ -356,6 +356,9 @@
 .mx-skin-light .mx-inspector__title { color: #3c3c3c; }
 .mx-skin-light .mx-inspector__count, .mx-skin-light .mx-inspector__hint, .mx-skin-light .mx-inspector .mx-caption { color: #505050; }
 
+/* The card that says Mixer's diagnostics are sent (Orbiters Toolkit's), above the footer until it is answered. */
+.mx-diagnostics { margin: 0 12px 12px 12px; }
+
 /* ---- Footer -------------------------------------------------------------------------------------- */
 
 .mx-footer { height: 36px; min-height: 36px; flex-direction: row; align-items: center; padding: 0 8px 0 12px; background-color: var(--mx-bar); border-top-width: 1px; border-top-color: var(--mx-line); flex-shrink: 0; }

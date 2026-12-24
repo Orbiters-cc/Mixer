@@ -6,6 +6,7 @@
     "Orbiters.Mixer.Editor",
     "Orbiters.Toolkit",
     "Orbiters.Toolkit.Editor",
+    "Orbiters.Mixer.Diagnostics.Editor",
     "Orbiters.Contracts",
     "Unity.Postprocessing.Runtime",
     "Orbiters.Mixer.Brand.Editor"

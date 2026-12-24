@@ -73,6 +73,7 @@ def main():
         "Editor/Orbiters.Mixer.Editor.asmdef",
         "Editor/Core/MeshDocument.cs", "Editor/Core/MixerHistory.cs", "Editor/Core/MixerSession.cs",
         "Editor/Tools/MixerSceneTool.cs",
+        "Editor/Diagnostics/Orbiters.Mixer.Diagnostics.Editor.asmdef", "Editor/Diagnostics/MixerIssueReporter.cs",
         "Editor/UI/MixerWindow.cs", "Editor/UI/mixer.uss",
         "Editor/Hierarchy/MixerHierarchyWindow.cs", "Editor/UI/hierarchy.uss",
         "Editor/Capture/Orbiters.Mixer.Capture.Editor.asmdef",

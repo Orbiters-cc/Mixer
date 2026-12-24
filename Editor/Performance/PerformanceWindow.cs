@@ -356,6 +356,7 @@ namespace Orbiters.Mixer.Editor.Performance
             else
             {
                 last = job.Result;
+                MixerIssueReporter.Done("Bake: " + last.Frames + " frames, " + last.Curves + " curves in " + last.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s, " + last.Warnings.Count + " notes");
                 ShowResult(last);
                 toasts.Show("Baked " + Duration(last.Seconds) + " into " + Path.GetFileName(last.ClipPath) + (last.Warnings.Count > 0 ? " (see the notes)" : "."));
                 EditorGUIUtility.PingObject(last.Clip);

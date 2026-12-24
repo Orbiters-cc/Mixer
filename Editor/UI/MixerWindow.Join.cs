@@ -141,6 +141,7 @@ namespace Orbiters.Mixer.Editor
             {
                 var result = MeshJoin.Join(candidates, new MeshJoin.Options { MergeSameMaterials = joinMergeMaterials, HideSources = joinHideSources });
                 var step = UndoStep.Last();
+                MixerIssueReporter.Done("Join: " + candidates.Count + " meshes into " + result.Vertices + " vertices, " + result.Bones + " bones, " + result.Slots + " slots, " + result.Shapes + " shapes");
                 toasts.Show("Joined into " + result.Renderer.name + ": " + MixerUi.Count(result.Vertices) + " vertices, " + result.Bones + " bones, " + result.Slots + " slots" + (result.Shapes > 0 ? ", " + result.Shapes + " shapes" : "") + ".");
                 WakeGlow();
                 // The hidden sources' animations (shapes, switches, toggles) can follow the result.

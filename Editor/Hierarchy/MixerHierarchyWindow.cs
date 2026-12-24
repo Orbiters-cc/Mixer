@@ -291,6 +291,11 @@ namespace Orbiters.Mixer.Editor
             root.RegisterCallback<DragExitedEvent>(_ => StopEdgeScroll(), TrickleDown.TrickleDown);
             root.RegisterCallback<DragPerformEvent>(_ => StopEdgeScroll(), TrickleDown.TrickleDown);
             keys = new WindowKeys(this, OnKey, OnValidateCommand, OnCommand);
+            // The window everybody has open: it says once that Mixer's diagnostics are sent. Scrolls when its details are open.
+            var diagnostics = new ScrollView(ScrollViewMode.Vertical);
+            diagnostics.AddToClassList("mxh-diagnostics");
+            diagnostics.Add(MixerIssueReporter.Notice());
+            root.Add(diagnostics);
             footer = MixerUi.Text("", "mxh-footer");
             root.Add(footer);
             toasts = new MixerToasts();

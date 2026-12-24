@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Orbiters.Mixer.Editor;
 using Orbiters.UnitGit;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -119,6 +120,7 @@ namespace Orbiters.UnitGit.Editor
                 string message = result != null && !string.IsNullOrWhiteSpace(result.Message)
                     ? UnitGitRedaction.Redact(result.Message.Trim())
                     : "The command failed.";
+                MixerIssueReporter.GitFailed(label, message, snapshot?.Branches?.Select(b => b.Name));
                 if (message.Length > 260) message = message.Substring(0, 257) + "…";
                 ShowToast(message, error: true, "Console", () => SetActiveTab(UnitGitTab.Console));
             }

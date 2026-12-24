@@ -99,7 +99,7 @@ namespace Orbiters.Mixer.Editor
             if (usagePath != path || !usageBusy) return;
             List<AssetUsages.Use> uses;
             try { uses = AssetUsages.Of(path); }
-            catch (Exception e) { uses = new List<AssetUsages.Use>(); toasts.Show("Could not look for its uses: " + e.Message, true); }
+            catch (Exception e) { uses = new List<AssetUsages.Use>(); MixerIssueReporter.Failed("Mixer Project: the search for an asset's uses failed", e); toasts.Show("Could not look for its uses: " + e.Message, true); }
             usageBusy = false;
             string name = System.IO.Path.GetFileName(path);
             if (uses.Count == 0)

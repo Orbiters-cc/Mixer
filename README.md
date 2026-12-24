@@ -6,6 +6,15 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.6 — 2026-12-24
+
+- **Mixer reports its own errors to Orbiters, as ReFit, My Avatar and MCB do**, so they get fixed: the warnings and errors of
+  Mixer, its Hierarchy and Project, the Mixer console and Mixer Git, the failures their windows show, and a short note when
+  a commit, a join, a capture or a bake ends (counts and durations). The names of your objects, assets, scenes, avatars and
+  branches are taken out, then everything the other tools remove. A card in Mixer and in the Mixer Hierarchy says so once,
+  and nothing is sent before you saw it. Turn it off there, or in Orbiters settings under **Mixer · Diagnostics**.
+- Needs Orbiters Toolkit 0.5.34.
+
 ## 0.3.5 — 2026-12-22
 
 - **Project: dragging an asset no longer changes the selection.** As in Unity's Project window, a click selects when the

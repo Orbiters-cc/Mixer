@@ -3,6 +3,7 @@
   "rootNamespace": "Orbiters.UnitGit.Editor",
   "references": [
     "Orbiters.Toolkit.Editor",
+    "Orbiters.Mixer.Diagnostics.Editor",
     "Orbiters.Mixer.Brand.Editor"
   ],
   "includePlatforms": [

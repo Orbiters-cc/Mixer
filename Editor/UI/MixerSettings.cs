@@ -11,7 +11,11 @@ namespace Orbiters.Mixer.Editor
     [InitializeOnLoad]
     internal static class MixerSettings
     {
-        static MixerSettings() => OrbitersSettingsWindow.RegisterSection("Mixer", Build);
+        static MixerSettings()
+        {
+            OrbitersSettingsWindow.RegisterSection("Mixer", Build);
+            MixerDiagnosticsSettings.Register();
+        }
 
         private static VisualElement Build()
         {

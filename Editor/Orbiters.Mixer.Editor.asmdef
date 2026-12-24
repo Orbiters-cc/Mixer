@@ -5,6 +5,7 @@
     "Orbiters.Mixer",
     "Orbiters.Toolkit",
     "Orbiters.Toolkit.Editor",
+    "Orbiters.Mixer.Diagnostics.Editor",
     "Orbiters.Mixer.Brand.Editor",
     "Unity.Burst",
     "Unity.Collections",
