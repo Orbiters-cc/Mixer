@@ -84,6 +84,13 @@ namespace Orbiters.Mixer.Editor
                 else DrawDefaultInspector();
             }));
             if (targets.Length != 1 || Renderer == null) return root;
+            // Unity asks the Inspector tabs hidden behind others too: their panels are built once on screen.
+            root.WhenShown(() => { if (this != null && Renderer != null) BuildPanels(); });
+            return root;
+        }
+
+        private void BuildPanels()
+        {
             if (Style != null) root.styleSheets.Add(Style);
             Orbiters.Mixer.Editor.MixerAccent.Apply(root);
             if (!EditorGUIUtility.isProSkin) root.AddToClassList("mx-skin-light");
@@ -94,7 +101,6 @@ namespace Orbiters.Mixer.Editor
             AssetContentIndex.Updated += OnContentIndexUpdated;
             root.schedule.Execute(Refresh).Every(400);
             Refresh();
-            return root;
         }
 
         // ---- Shape keys -------------------------------------------------------------------------------------------------

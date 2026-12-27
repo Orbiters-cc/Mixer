@@ -6,6 +6,15 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.7 — 2026-12-27
+
+- **An avatar's performance rank no longer freezes Unity the first time it is read** (2 seconds or more with locked Poiyomi
+  materials): its materials are made ready one at a time first.
+- Hierarchy: an Undo or a change to an avatar refreshes the rows about twice as fast in a scene with several avatars.
+- Skinned Mesh Renderer: the shape key and vertex group lists are built only in the Inspector tab you are looking at, not in
+  the ones hidden behind it.
+- Needs Orbiters Toolkit 0.5.37.
+
 ## 0.3.6 — 2026-12-24
 
 - **Mixer reports its own errors to Orbiters, as ReFit, My Avatar and MCB do**, so they get fixed: the warnings and errors of

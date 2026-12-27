@@ -294,6 +294,8 @@ namespace Orbiters.Mixer.Editor.VRChat
                 bool mobile = Mobile;
                 if (rank != null && rank.Mobile == mobile && now - rank.When < RankEvery) continue;
                 if (AvatarMeshEdits.IsLiveEditing(root.transform)) continue;
+                if (now < nextPrepare) return;
+                if (Preparing(root)) { nextPrepare = EditorApplication.timeSinceStartup + PrepareEvery; return; }
                 toRank.RemoveAt(i);
                 int seen = ChangesOf(id);
                 var rating = PerformanceRating.None;
@@ -311,6 +313,34 @@ namespace Orbiters.Mixer.Editor.VRChat
                 HierarchyVrchat.NotifyChanged();
                 return;
             }
+        }
+
+        // Unity sets a material up the first time anything reads it (each property of its shader, some 0.2 s for a locked
+        // Poiyomi one), and the SDK's ranking reads every material of the avatar in one go: seconds in one frame for avatars
+        // nothing drew yet. They are read a few at a time first, with pauses, so the ranking finds them ready.
+        private const double PrepareFor = 0.008, PrepareEvery = 0.25;
+        private static double nextPrepare;
+        private static readonly HashSet<int> prepared = new HashSet<int>();
+
+        /// <summary>Whether materials of <paramref name="root"/> are still to be read before it is ranked (some were just now).</summary>
+        private static bool Preparing(GameObject root)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var materials = new List<Material>();
+            foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                renderer.GetSharedMaterials(materials);
+                foreach (var material in materials)
+                {
+                    if (material == null || !prepared.Add(material.GetInstanceID())) continue;
+                    var shader = material.shader;
+                    int count = shader != null ? shader.GetPropertyCount() : 0;
+                    for (int i = 0; i < count; i++)
+                        if (shader.GetPropertyType(i) == UnityEngine.Rendering.ShaderPropertyType.Texture) { material.GetTexture(shader.GetPropertyNameId(i)); break; }
+                    if (watch.Elapsed.TotalSeconds > PrepareFor) return true;
+                }
+            }
+            return false;
         }
 
         // The SDK's own step before ranking (internal to it, so looked up; without it the rank skips that step).

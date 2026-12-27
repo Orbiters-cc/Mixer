@@ -52,10 +52,12 @@ namespace Orbiters.Mixer.Editor
             }
         }
 
-        private static void Add(Dictionary<int, int> into, Scanned scan, int id)
+        // False when this avatar counts it already.
+        private static bool Add(Dictionary<int, int> into, Scanned scan, int id)
         {
-            if (!scan.Bones.Add(id)) return;
+            if (!scan.Bones.Add(id)) return false;
             into[id] = (into.TryGetValue(id, out int count) ? count : 0) + 1;
+            return true;
         }
 
         /// <summary>A VRChat avatar root: the object with the avatar descriptor (found by name, no SDK reference needed).</summary>
@@ -77,7 +79,8 @@ namespace Orbiters.Mixer.Editor
                 foreach (var bone in skinned.bones)
                 {
                     if (bone == null || bone == root.transform) continue;
-                    Add(bones, scan, bone.gameObject.GetInstanceID());
+                    // Every mesh of an avatar names the same bones: each is looked at once.
+                    if (!Add(bones, scan, bone.gameObject.GetInstanceID())) continue;
                     if (!bone.IsChildOf(root.transform)) continue;
                     int depth = Depth(bone);
                     if (depth < shallowestDepth) { shallowest = bone; shallowestDepth = depth; }

@@ -974,7 +974,9 @@ namespace Orbiters.Mixer.Editor
             void Add(float value)
             {
                 long q = float.IsNaN(value) || float.IsInfinity(value) ? long.MinValue : (long)System.Math.Round(value * 10000.0);
-                for (int b = 0; b < 8; b++) { hash ^= (byte)(q >> (b * 8)); hash *= 1099511628211UL; }
+                // Whole values at a time (an avatar has a few hundred thousand of them), folded so every bit counts.
+                hash = (hash ^ (ulong)q) * 1099511628211UL;
+                hash ^= hash >> 32;
             }
             void AddMatrix(Matrix4x4 m) { for (int i = 0; i < 16; i++) Add(m[i]); }
             var toRoot = root.worldToLocalMatrix;
