@@ -540,6 +540,7 @@ namespace Orbiters.Mixer.Editor.Tests
                 var search = ProjectFavourites.AddSearch("^Run", true, false);
                 window.Navigate(Root);
                 window.OpenFavourite(search);
+                window.FinishSearch();
                 Assert.That(window.IndexOf(Root + "/Sub/Run.anim"), Is.GreaterThanOrEqualTo(0), "a saved search runs, with its regular expression");
                 Assert.That(window.IndexOf(Root + "/Walk.anim"), Is.LessThan(0));
                 ProjectFavourites.Remove(search);
@@ -549,6 +550,34 @@ namespace Orbiters.Mixer.Editor.Tests
             {
                 ProjectFavourites.RemoveAsset(Root + "/Sub");
                 ProjectFavourites.RemoveAsset(Root + "/Walk.anim");
+                window.SetSearch(string.Empty, false, false);
+                window.Close();
+            }
+        }
+
+        [Test]
+        public void ASearchShownReadsWhatIsImportedSince()
+        {
+            var window = OpenHidden();
+            try
+            {
+                Assert.That(AssetContentIndex.UpdateNow(), Is.True);
+                window.SetSearch("MixerNewlyImported", false, false);
+                window.FinishSearch();
+                var clip = new AnimationClip();
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("Body", typeof(SkinnedMeshRenderer), "blendShape.MixerNewlyImported"), AnimationCurve.Constant(0, 1, 1));
+                AssetDatabase.CreateAsset(clip, Root + "/Late.anim");
+                AssetDatabase.SaveAssets();
+                AssetDatabase.ImportAsset(Root + "/Late.anim", ImportAssetOptions.ForceUpdate);
+                window.SetSearch("MixerNewlyImported", false, false);
+                Assert.That(AssetContentIndex.Building || AssetContentIndex.UpToDate, Is.True, "the same search reads the new asset");
+                Assert.That(AssetContentIndex.UpdateNow(), Is.True);
+                window.SetSearch("MixerNewlyImported", false, false);
+                window.FinishSearch();
+                Assert.That(window.IndexOf(Root + "/Late.anim"), Is.GreaterThanOrEqualTo(0));
+            }
+            finally
+            {
                 window.SetSearch(string.Empty, false, false);
                 window.Close();
             }

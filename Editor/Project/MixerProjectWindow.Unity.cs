@@ -72,7 +72,7 @@ namespace Orbiters.Mixer.Editor
                 search = entry.query;
                 content.SetFirst(0);
                 grid.SetFirst(0);
-                RebuildNow();
+                RequestRebuild();
                 return;
             }
             string path = entry.AssetPath;
@@ -200,7 +200,9 @@ namespace Orbiters.Mixer.Editor
 
         private string ScopeFolder => showRecent ? "Assets" : folder;
 
-        private bool InScope(string path)
+        private bool InScope(string path) => InScope(path, scope, ScopeFolder);
+
+        private static bool InScope(string path, SearchScope scope, string folder)
         {
             if (string.IsNullOrEmpty(path)) return false;
             switch (scope)
@@ -208,7 +210,7 @@ namespace Orbiters.Mixer.Editor
                 case SearchScope.All: return path.StartsWith("Assets/", StringComparison.Ordinal) || path.StartsWith("Packages/", StringComparison.Ordinal);
                 case SearchScope.Packages: return path.StartsWith("Packages/", StringComparison.Ordinal);
                 case SearchScope.Folder:
-                    return ScopeFolder == PackagesPath ? path.StartsWith("Packages/", StringComparison.Ordinal) : path.StartsWith(ScopeFolder + "/", StringComparison.Ordinal);
+                    return folder == PackagesPath ? path.StartsWith("Packages/", StringComparison.Ordinal) : path.StartsWith(folder + "/", StringComparison.Ordinal);
                 default: return path.StartsWith("Assets/", StringComparison.Ordinal);
             }
         }
@@ -239,7 +241,7 @@ namespace Orbiters.Mixer.Editor
         private void ShowScopeMenu(VisualElement under)
         {
             var menu = new GenericMenu();
-            void Scope(string label, SearchScope value) => menu.AddItem(new GUIContent(label), scope == value, () => { scope = value; RebuildNow(); });
+            void Scope(string label, SearchScope value) => menu.AddItem(new GUIContent(label), scope == value, () => { scope = value; RequestRebuild(); });
             Scope("Everywhere (Assets and packages)", SearchScope.All);
             Scope("Assets", SearchScope.Assets);
             Scope("Packages", SearchScope.Packages);

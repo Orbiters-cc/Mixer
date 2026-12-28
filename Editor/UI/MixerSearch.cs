@@ -61,12 +61,13 @@ namespace Orbiters.Mixer.Editor
             return pattern;
         }
 
-        /// <summary>Shows on the field whether its expression is invalid or was found too slow (after a search ran).</summary>
-        public void ShowState()
+        /// <summary>Shows on the field whether its expression is invalid or was found too slow (after a search ran), by the names or
+        /// (<paramref name="contentsTooSlow"/>) by what the assets hold: what is listed then is not all there is.</summary>
+        public void ShowState(bool contentsTooSlow = false)
         {
-            bool wrong = pattern.Error != null || pattern.TooSlow;
+            bool wrong = pattern.Error != null || pattern.TooSlow || contentsTooSlow;
             field.EnableInClassList("mx-search--error", wrong);
-            field.tooltip = pattern.Error != null ? "Invalid regular expression: " + pattern.Error : pattern.TooSlow ? SearchPattern.TooSlowMessage : baseTooltip;
+            field.tooltip = pattern.Error != null ? "Invalid regular expression: " + pattern.Error : pattern.TooSlow ? SearchPattern.TooSlowMessage : contentsTooSlow ? "Not every asset was searched inside. " + SearchPattern.TooSlowMessage : baseTooltip;
         }
 
         /// <summary>Sets the switches without calling back. <paramref name="remember"/> false (a saved search, a label added

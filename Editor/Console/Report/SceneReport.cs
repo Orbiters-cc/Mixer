@@ -103,6 +103,39 @@ namespace Orbiters.Logger.Editor
             return files;
         }
 
+        /// <summary>
+        /// <see cref="Dependencies"/> a few milliseconds at a time (its files when done, null before): the walk of a large
+        /// avatar's scene takes seconds in one call.
+        /// </summary>
+        internal static IEnumerator<SceneFiles> DependenciesInSteps(SceneDigest digest, double milliseconds)
+        {
+            var seen = new HashSet<string>(digest.Paths, StringComparer.Ordinal);
+            var left = new Stack<string>(seen);
+            var physical = new Dictionary<string, string>(StringComparer.Ordinal);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (left.Count > 0)
+            {
+                string path = left.Pop();
+                physical[path] = Physical(path);
+                foreach (string used in AssetDatabase.GetDependencies(path, false))
+                {
+                    if (seen.Add(used)) left.Push(used);
+                }
+
+                if (watch.Elapsed.TotalMilliseconds < milliseconds)
+                {
+                    continue;
+                }
+
+                yield return null;
+                watch.Restart();
+            }
+
+            var files = new SceneFiles { Paths = physical.Keys.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray() };
+            files.Physical = files.Paths.Select(p => physical[p]).ToArray();
+            yield return files;
+        }
+
         private static string Physical(string path)
         {
             try

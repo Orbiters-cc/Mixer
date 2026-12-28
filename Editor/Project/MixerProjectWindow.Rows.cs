@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
+using System.Threading;
 using Orbiters.Toolkit.Editor;
 using UnityEditor;
 using UnityEngine;
@@ -174,6 +176,7 @@ namespace Orbiters.Mixer.Editor
         private void RebuildContent()
         {
             rows.Clear();
+            if (!Searching) StopContentSearch();
             if (Searching) BuildSearchRows();
             else if (showRecent) BuildRecentRows();
             else if (folder == PackagesPath) AddItems(PackageItems(), 0);
@@ -190,12 +193,12 @@ namespace Orbiters.Mixer.Editor
             // The tree's chips leave out what the right pane now lists.
             if (shown != null || hadMatches) tree.RefreshRows();
             if (GridMode) LayOutGrid();
-            searchOptions?.ShowState();
+            searchOptions?.ShowState(contentsTooSlow);
             bool empty = rows.Count == 0;
             MixerUi.Show(emptyLabel, empty);
             if (empty)
                 emptyLabel.text = Searching ? (searchOptions?.For(search).Error is string error ? "Invalid regular expression: " + error
-                        : searchOptions != null && searchOptions.For(search).TooSlow ? SearchPattern.TooSlowMessage
+                        : contentsTooSlow || searchOptions != null && searchOptions.For(search).TooSlow ? SearchPattern.TooSlowMessage
                         : AssetContentIndex.Building ? "Nothing yet: the assets' contents are still being read." : "Nothing matches “" + search.Trim() + "”.")
                     : showRecent ? "The assets you select or open show here."
                     : kinds != ProjectKinds.None ? "Nothing of the kinds the filter keeps." : "This folder is empty.";
@@ -244,6 +247,74 @@ namespace Orbiters.Mixer.Editor
             }
         }
 
+        private static string[] Words(string query) => query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+
+        // The query as it is now, searched on a worker when that is not done yet: the rows come at the next tick then.
+        private void RequestRebuild()
+        {
+            if (!Searching || ContentsSearched()) RebuildNow();
+            else dirty = true;
+        }
+
+        /// <summary>Shows a search still going on at once (tests).</summary>
+        internal void FinishSearch() { if (dirty) RebuildNow(); }
+
+        // The query's words without Unity's filters ("t:", "l:"), or the expression: what assets are searched for inside.
+        private static SearchPattern ContentPattern(SearchPattern pattern) => pattern.IsRegex
+            // Its own expression: one too slow for a long value inside an asset still finds file names.
+            ? new SearchPattern(pattern.Text, true, pattern.MatchCase) : new SearchPattern(string.Join(" ", Words(pattern.Text).Where(w => w.IndexOf(':') < 0)), false, pattern.MatchCase);
+
+        // The search of the assets' contents, made ahead of the rebuild that shows it and kept while the query and the index stay.
+        private Task<List<AssetContentIndex.Hit>> ahead;
+        private CancellationTokenSource aheadStop;
+        private SearchPattern aheadPattern;
+        private bool contentsTooSlow;
+        private (string text, bool regex, bool matchCase, SearchScope scope, string folder, int limit, int index) aheadFor;
+
+        private (string, bool, bool, SearchScope, string, int, int) ContentQuery(SearchPattern contents) =>
+            (contents.Text, contents.IsRegex, contents.MatchCase, scope, ScopeFolder, Filtering ? int.MaxValue : InsideLimit, AssetContentIndex.Generation);
+
+        // Whether the contents were searched for the query as it is now; starts it when not.
+        private bool ContentsSearched()
+        {
+            var pattern = searchOptions != null ? searchOptions.For(search) : new SearchPattern(search, false, false);
+            if (pattern.Error != null) return true;
+            var contents = ContentPattern(pattern);
+            if (!contents.IsRegex && contents.Text.Length < 2) return true;
+            // Imports since are read before an earlier answer is taken for the current one: the rows come again once they are.
+            AssetContentIndex.Refresh();
+            var query = ContentQuery(contents);
+            if (ahead != null && aheadFor.Equals(query)) return ahead.IsCompleted;
+            StopContentSearch();
+            aheadFor = query;
+            aheadPattern = contents;
+            aheadStop = new CancellationTokenSource();
+            var where = scope; string folder = ScopeFolder;
+            ahead = AssetContentIndex.SearchAsync(contents, path => InScope(path, where, folder), aheadFor.limit, aheadStop.Token);
+            return false;
+        }
+
+        private void StopContentSearch()
+        {
+            aheadStop?.Cancel();
+            aheadStop = null;
+            ahead = null;
+        }
+
+        private List<AssetContentIndex.Hit> ContentHits(SearchPattern contents)
+        {
+            AssetContentIndex.Refresh();
+            if (ahead == null || ahead.Status != TaskStatus.RanToCompletion || !aheadFor.Equals(ContentQuery(contents)))
+            {
+                StopContentSearch();
+                aheadFor = ContentQuery(contents);
+                aheadPattern = contents;
+                ahead = Task.FromResult(AssetContentIndex.Search(contents, InScope, aheadFor.limit));
+            }
+            contentsTooSlow = aheadPattern.TooSlow;
+            return ahead.Result;
+        }
+
         // Names first (Unity's search: t:Material and the other filters work; a regular expression is matched against
         // the file names), then what assets hold inside.
         private void BuildSearchRows()
@@ -251,6 +322,7 @@ namespace Orbiters.Mixer.Editor
             var pattern = searchOptions != null ? searchOptions.For(search) : new SearchPattern(search, false, false);
             // What a previous query kept is no longer what the tree dims by.
             matches = null;
+            contentsTooSlow = false;
             if (pattern.Error != null) return;
             string query = pattern.Text;
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -266,7 +338,7 @@ namespace Orbiters.Mixer.Editor
                 names.Add(item);
             }
             // The words of the query (Unity's "t:" and "l:" filters left out): matched with the case, searched in contents.
-            var parts = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            var parts = Words(query);
             var words = parts.Where(w => w.IndexOf(':') < 0).ToList();
             var filters = pattern.IsRegex ? new List<string>() : parts.Where(w => w.IndexOf(':') >= 0).ToList();
             if (pattern.IsRegex)
@@ -294,7 +366,7 @@ namespace Orbiters.Mixer.Editor
                 }
             }
             ProjectFiles.Sort(names, sort);
-            var contents = pattern.IsRegex ? pattern : new SearchPattern(string.Join(" ", words), false, pattern.MatchCase);
+            var contents = ContentPattern(pattern);
             var inside = new List<ProjectItem>();
             if (pattern.IsRegex || contents.Text.Length >= 2)
             {
@@ -308,7 +380,7 @@ namespace Orbiters.Mixer.Editor
                     catch (Exception) { }
                 }
                 // A filter on: every hit, past the lines listed, for the tree.
-                foreach (var hit in AssetContentIndex.Search(contents, InScope, found != null ? int.MaxValue : InsideLimit))
+                foreach (var hit in ContentHits(contents))
                 {
                     if (filtered != null && !filtered.Contains(hit.Path)) continue;
                     Found(hit.Path);

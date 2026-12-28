@@ -54,6 +54,7 @@ namespace Orbiters.Logger.Editor
         private double lastGitRead = -100d;
         private SceneDigest sceneFacts;
         private string scenePathsKey;
+        private IVisualElementScheduledItem filesWalk;
         private Task<SceneFiles> filesTask;
         private SceneFiles sceneFiles;
         private bool sceneDirty = true;
@@ -446,7 +447,7 @@ namespace Orbiters.Logger.Editor
 
             // After a save the files are read again only while the export counts, once the scene is quiet and at most
             // every ten seconds: the dependency walk is not for every Ctrl+S.
-            if (filesStale && sceneFacts != null && filesTask == null && IsChosen(ReportPart.SceneExport) && now - lastFilesRead > 10d &&
+            if (filesStale && sceneFacts != null && filesTask == null && filesWalk == null && IsChosen(ReportPart.SceneExport) && now - lastFilesRead > 10d &&
                 now - lastSceneChange > QuietSeconds)
             {
                 ReadSceneFiles(now);
@@ -464,12 +465,41 @@ namespace Orbiters.Logger.Editor
         {
             filesStale = false;
             lastFilesRead = now;
-            var files = SceneReport.Dependencies(sceneFacts);
-            filesTask = Task.Run(() =>
+            // Other scenes were opened meanwhile: the walk of the earlier ones is dropped, and what was read of them.
+            filesWalk?.Pause();
+            filesTask = null;
+            var steps = SceneReport.DependenciesInSteps(sceneFacts, 8d);
+            IVisualElementScheduledItem walk = null;
+            filesWalk = walk = rootVisualElement.schedule.Execute(() =>
             {
-                SceneReport.Measure(files);
-                return files;
-            });
+                SceneFiles files;
+                try
+                {
+                    steps.MoveNext();
+                    files = steps.Current;
+                }
+                catch (Exception ex)
+                {
+                    // Tried again at the next change of the scenes.
+                    walk.Pause();
+                    filesWalk = null;
+                    Debug.LogException(ex);
+                    return;
+                }
+
+                if (files == null)
+                {
+                    return;
+                }
+
+                walk.Pause();
+                filesWalk = null;
+                filesTask = Task.Run(() =>
+                {
+                    SceneReport.Measure(files);
+                    return files;
+                });
+            }).Every(0);
         }
 
         private void StartGit()

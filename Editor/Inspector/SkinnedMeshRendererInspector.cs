@@ -32,6 +32,7 @@ namespace Orbiters.Mixer.Editor
 
         private UnityEditor.Editor builtin;
         private VisualElement root, shapesList, groupsList;
+        private ScrollView shapesScroll;
         private Label shapesCount, groupsCount, shapesHint;
         private Button commitPill, revertPill;
         private TextField groupSearch, shapeSearch;
@@ -119,6 +120,11 @@ namespace Orbiters.Mixer.Editor
             scroll.AddToClassList("mx-inspector__scroll");
             shapesList = MixerUi.Box("mx-inspector__list");
             scroll.Add(shapesList);
+            shapesScroll = scroll;
+            scroll.verticalScroller.valueChanged += _ => FillShown();
+            scroll.contentViewport.RegisterCallback<GeometryChangedEvent>(_ => FillShown());
+            // The uses listed under a row closed: the rows below move up into view.
+            shapesList.RegisterCallback<GeometryChangedEvent>(_ => FillShown());
             body.Add(scroll);
             var tools = MixerUi.Row("mx-inspector__tools");
             tools.Add(MixerUi.Pill("New", NewShape, "accent", IconGlyph.Plus, "A new, empty blendshape: Sculpt mode gives it its shape"));
@@ -158,6 +164,8 @@ namespace Orbiters.Mixer.Editor
         private sealed class ShapeRowParts
         {
             public VisualElement Row;
+            /// <summary>Its label, slider, digits and buttons are made (only once it is in view).</summary>
+            public bool Filled;
             public Slider Slider;
             public TextField Value;
             public int Index;
@@ -199,12 +207,16 @@ namespace Orbiters.Mixer.Editor
                     {
                         if (!search.Matches(name)) continue;
                         int index = mesh != null ? mesh.GetBlendShapeIndex(name) : -1;
-                        var row = ShapeRow(name, index, name == layer);
+                        var row = MixerUi.Box("mx-shape");
+                        row.name = name;
+                        row.userData = index;
+                        row.EnableInClassList("mx-shape--editing", name == layer);
                         shapesList.Add(row);
-                        shapeRows.Add(new ShapeRowParts { Row = row, Index = index, Slider = row.Q<Slider>(className: "mx-shape__slider"), Value = row.Q<TextField>(className: "mx-shape__value") });
+                        shapeRows.Add(new ShapeRowParts { Row = row, Index = index });
                         listed++;
                     }
                     if (names.Count > 0 && listed == 0) shapesList.Add(MixerUi.Text("Nothing matches.", "mx-caption"));
+                    FillShown();
                     PlaceUses();
                 }
                 shapesCount.text = names.Count == 0 ? string.Empty : names.Count + (names.Count == 1 ? " shape" : " shapes");
@@ -215,6 +227,7 @@ namespace Orbiters.Mixer.Editor
             foreach (var parts in shapeRows)
             {
                 parts.Row.EnableInClassList("mx-shape--on", (string)parts.Row.name == activeShape);
+                if (!parts.Filled) continue;
                 int index = parts.Index;
                 bool editing = (string)parts.Row.name == layer;
                 if (!editing && (index < 0 || mesh == null || index >= mesh.blendShapeCount)) continue;
@@ -243,12 +256,34 @@ namespace Orbiters.Mixer.Editor
             if (hint != shownHint) { shownHint = hint; shapesHint.text = hint; }
         }
 
-        private VisualElement ShapeRow(string name, int index, bool editing)
+        // The rows in view (and a few around) get their content; the others stay empty boxes of the same height until they are
+        // scrolled to: a face mesh has hundreds of shapes, some twenty elements each, and shows eleven.
+        private const int RowHeight = 24, RowsAround = 3, ListHeight = 264;
+
+        private void FillShown()
         {
-            var row = MixerUi.Box("mx-shape");
-            row.name = name;
-            row.userData = index;
-            row.EnableInClassList("mx-shape--editing", editing);
+            if (shapesScroll == null || Renderer == null) return;
+            float height = shapesScroll.contentViewport.layout.height;
+            float top = shapesScroll.scrollOffset.y - RowsAround * RowHeight;
+            float bottom = shapesScroll.scrollOffset.y + (height > 0f ? height : ListHeight) + RowsAround * RowHeight;
+            string layer = null;
+            for (int i = 0; i < shapeRows.Count; i++)
+            {
+                var parts = shapeRows[i];
+                if (parts.Filled) continue;
+                // Rows just made are not laid out yet: one follows the other.
+                float y = parts.Row.layout.height > 0f ? parts.Row.layout.y : i * RowHeight;
+                if (y + RowHeight < top || y > bottom) continue;
+                if (layer == null) { var session = MixerSession.TargetOf(Renderer); layer = session != null && session.Alive ? session.Document.Layer ?? string.Empty : string.Empty; }
+                FillRow(parts.Row, parts.Row.name, parts.Index, parts.Row.name == layer);
+                parts.Slider = parts.Row.Q<Slider>(className: "mx-shape__slider");
+                parts.Value = parts.Row.Q<TextField>(className: "mx-shape__value");
+                parts.Filled = true;
+            }
+        }
+
+        private void FillRow(VisualElement row, string name, int index, bool editing)
+        {
             row.Add(MixerUi.Box("mx-shape__dot", PickingMode.Ignore));
             // Picked (not ignored) so a name cut short shows whole in its tooltip; presses still reach the row.
             var label = MixerUi.Text(name, "mx-shape__name");
@@ -353,7 +388,6 @@ namespace Orbiters.Mixer.Editor
                 if (evt.keyCode == KeyCode.Return || evt.keyCode == KeyCode.KeypadEnter) { Commit(true); evt.StopPropagation(); }
                 else if (evt.keyCode == KeyCode.Escape) { Commit(false); evt.StopPropagation(); }
             }, TrickleDown.TrickleDown);
-            return row;
         }
 
         // Whether an event's target is the weight field or inside it (its text input).
@@ -453,6 +487,19 @@ namespace Orbiters.Mixer.Editor
             groupSearchOptions = new MixerSearch(groupSearch, "Groups", () => { shownGroups = null; RefreshGroups(); });
             body.Add(groupSearch);
             groupsList = MixerUi.Box("mx-inspector__list");
+            // The list has no scroll view of its own: its rows come into view with the Inspector's.
+            groupsList.RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                inspectorScroll = groupsList.GetFirstAncestorOfType<ScrollView>();
+                if (inspectorScroll != null) inspectorScroll.verticalScroller.valueChanged += OnInspectorScrolled;
+            });
+            groupsList.RegisterCallback<DetachFromPanelEvent>(_ =>
+            {
+                if (inspectorScroll != null) inspectorScroll.verticalScroller.valueChanged -= OnInspectorScrolled;
+                inspectorScroll = null;
+            });
+            groupsList.RegisterCallback<GeometryChangedEvent>(_ => FillGroups());
+            root.RegisterCallback<GeometryChangedEvent>(_ => FillGroups());
             body.Add(groupsList);
             var tools = MixerUi.Row("mx-inspector__tools");
             tools.Add(MixerUi.Pill("New group", () => WithSession(t =>
@@ -488,6 +535,7 @@ namespace Orbiters.Mixer.Editor
             if (key.ToString() == shownGroups) return;
             shownGroups = key.ToString();
             groupsList.Clear();
+            unfilledGroups.Clear();
             int shown = 0;
             for (int i = 0; i < bones.Length; i++)
             {
@@ -506,21 +554,50 @@ namespace Orbiters.Mixer.Editor
                 groupsList.Add(GroupRow(g, count, "group", channel.Group == g, () => WithSession(t => PaintChannel(t, WeightChannel.OfGroup(g)), "paint " + g)));
                 shown++;
             }
+            // Rows as many as before leave the list's own size alone: the new ones say themselves when they are laid out.
+            if (unfilledGroups.Count > 0) unfilledGroups[unfilledGroups.Count - 1].Row.RegisterCallback<GeometryChangedEvent>(_ => FillGroups());
             if (shown == 0) groupsList.Add(MixerUi.Text(bones.Length == 0 ? "Not skinned: no bones. New group makes a vertex group." : "Nothing matches.", "mx-caption"));
             int weighted = counts != null ? counts.Count(c => c > 0) : bones.Length;
             groupsCount.text = (bones.Length > 0 ? weighted + (weighted == 1 ? " bone" : " bones") : string.Empty) + (groups.Count > 0 ? (bones.Length > 0 ? " · " : string.Empty) + groups.Count + (groups.Count == 1 ? " group" : " groups") : string.Empty);
         }
 
+        // As the shapes: the rows in the Inspector's view (and a few around) get their content, the others when scrolled to.
+        private readonly List<(VisualElement Row, Action Fill)> unfilledGroups = new List<(VisualElement, Action)>();
+        private ScrollView inspectorScroll;
+
+        private void OnInspectorScrolled(float _) => FillGroups();
+
+        private void FillGroups()
+        {
+            if (unfilledGroups.Count == 0 || groupsList.panel == null) return;
+            var view = inspectorScroll != null ? inspectorScroll.contentViewport.worldBound : groupsList.panel.visualTree.worldBound;
+            float around = RowsAround * RowHeight;
+            unfilledGroups.RemoveAll(row =>
+            {
+                var at = row.Row.worldBound;
+                // Not laid out yet: asked again once it is.
+                if (!(at.height > 0f) || at.yMax < view.yMin - around || at.yMin > view.yMax + around) return false;
+                row.Fill();
+                return true;
+            });
+        }
+
         private VisualElement GroupRow(string name, int count, string kind, bool active, Action paint)
         {
             var row = MixerUi.Box("mx-group");
+            row.name = name;
             row.EnableInClassList("mx-group--on", active);
+            unfilledGroups.Add((row, () => FillGroup(row, name, count, kind, paint)));
+            return row;
+        }
+
+        private static void FillGroup(VisualElement row, string name, int count, string kind, Action paint)
+        {
             row.Add(MixerUi.Text(name, "mx-group__name"));
             if (count >= 0) row.Add(MixerUi.Text(count == 0 ? "no vertices" : MixerUi.Count(count), "mx-group__count"));
             row.Add(MixerUi.Text(kind, "mx-group__kind"));
             row.Add(MixerUi.Icon(IconGlyph.Weights, "Paint this " + kind + "'s weights", paint, "mx-group__paint"));
             MixerUi.Press(row, paint);
-            return row;
         }
 
         private static void PaintChannel(EditTarget target, WeightChannel channel)

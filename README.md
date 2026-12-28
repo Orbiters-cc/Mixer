@@ -6,6 +6,15 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.8 — 2026-12-28
+
+- **Selecting a mesh with hundreds of blendshapes takes a fifth of a second at most**, instead of 3 to 7 seconds: only the rows you
+  see are made, the others when you scroll to them.
+- **Get Help opens at once.** The files of a large scene took a second and more to list; they are listed while the window is open.
+- Searching the Project window is three times faster in large projects.
+- The Blender link no longer writes its connection file while Unity waits: a busy disk could stop Unity every ten seconds.
+- Needs Orbiters Toolkit 0.5.39.
+
 ## 0.3.7 — 2026-12-27
 
 - **An avatar's performance rank no longer freezes Unity the first time it is read** (2 seconds or more with locked Poiyomi

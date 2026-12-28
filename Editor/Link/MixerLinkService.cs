@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Orbiters.Toolkit.Editor;
 using Orbiters.Toolkit.Editor.LiveLink;
 using Orbiters.Toolkit.Editor.Meshes;
@@ -332,6 +333,10 @@ namespace Orbiters.Mixer.Editor
         private bool handshaken;
         public bool Connected => Server != null && connection >= 0 && handshaken;
         private double lastEndpointWrite;
+        // The endpoint file is refreshed on a worker (a disk or an antivirus takes its time); once let go of, never again.
+        private readonly object endpointGate = new object();
+        private bool endpointClosed;
+        private Task endpointWrite;
 
         // Ownership: mesh id -> the node Blender named in its claim, and Blender's number for that claim; the mesh Unity strokes now.
         private readonly Dictionary<string, string> blenderMeshes = new Dictionary<string, string>();
@@ -398,7 +403,7 @@ namespace Orbiters.Mixer.Editor
             {
                 Server.Received += OnReceived;
                 Server.ConnectionChanged += OnConnection;
-                if (writesEndpoint) WriteEndpoint();
+                if (writesEndpoint) { WriteEndpoint(); lastEndpointWrite = EditorApplication.timeSinceStartup; }
             }
             catch
             {
@@ -446,7 +451,12 @@ namespace Orbiters.Mixer.Editor
             handshaken = false;
             Peer = null;
             server.Dispose();
-            if (deleteEndpoint && writesEndpoint) LiveLinkEndpointFile.Delete(MixerLinkProtocol.EndpointPath);
+            if (!writesEndpoint) return;
+            lock (endpointGate)
+            {
+                endpointClosed = true;
+                if (deleteEndpoint) LiveLinkEndpointFile.Delete(MixerLinkProtocol.EndpointPath);
+            }
         }
 
         internal void Say(string text)
@@ -460,12 +470,34 @@ namespace Orbiters.Mixer.Editor
 
         // ---- Endpoint ------------------------------------------------------------------------------------------------
 
-        private void WriteEndpoint()
+        private void WriteEndpoint() => WriteEndpoint(MixerLinkProtocol.EndpointPath, Endpoint());
+
+        private void WriteEndpoint(string path, MixerLinkProtocol.Endpoint endpoint)
         {
-            if (Server == null) return;
+            lock (endpointGate) if (!endpointClosed) LiveLinkEndpointFile.Write(path, endpoint);
+        }
+
+        private void RefreshEndpoint(double now)
+        {
+            if (endpointWrite != null)
+            {
+                if (!endpointWrite.IsCompleted) return;
+                var error = endpointWrite.Exception?.GetBaseException();
+                endpointWrite = null;
+                if (error != null) Debug.LogWarning("[Mixer] The Blender link's endpoint file could not be written: " + error.Message);
+            }
+            if (now - lastEndpointWrite <= 10.0) return;
+            lastEndpointWrite = now;
+            string path = MixerLinkProtocol.EndpointPath;
+            var endpoint = Endpoint();
+            endpointWrite = Task.Run(() => WriteEndpoint(path, endpoint));
+        }
+
+        private MixerLinkProtocol.Endpoint Endpoint()
+        {
             var scene = sceneOf();
             var settings = MixerLinkService.SettingsFor(scene, false);
-            var endpoint = new MixerLinkProtocol.Endpoint
+            return new MixerLinkProtocol.Endpoint
             {
                 pid = System.Diagnostics.Process.GetCurrentProcess().Id,
                 port = Server.Port,
@@ -476,8 +508,6 @@ namespace Orbiters.Mixer.Editor
                 blendPath = settings != null ? settings.blendPath : null,
                 updatedUtc = DateTime.UtcNow.ToString("o"),
             };
-            LiveLinkEndpointFile.Write(MixerLinkProtocol.EndpointPath, endpoint);
-            lastEndpointWrite = EditorApplication.timeSinceStartup;
         }
 
         // ---- Frames in -------------------------------------------------------------------------------------------------
@@ -1436,11 +1466,7 @@ namespace Orbiters.Mixer.Editor
         {
             if (Server == null) return;
             double now = EditorApplication.timeSinceStartup;
-            if (writesEndpoint && now - lastEndpointWrite > 10.0)
-            {
-                try { WriteEndpoint(); }
-                catch (Exception e) { lastEndpointWrite = now; Debug.LogWarning("[Mixer] The Blender link's endpoint file could not be written: " + e.Message); }
-            }
+            if (writesEndpoint) RefreshEndpoint(now);
             if (!Connected) return;
             UpdateUnityClaim();
             SendNextMesh();

@@ -65,6 +65,9 @@ namespace Orbiters.Mixer.Editor
         private static volatile bool loaded;
         private static string projectRoot;
 
+        /// <summary>One more each time the index was brought up to date: an answer from another is an old one.</summary>
+        public static int Generation { get; private set; }
+
         /// <summary>Raised on the main thread when a build finished (what searches see changed).</summary>
         public static event Action Updated;
 
@@ -166,6 +169,7 @@ namespace Orbiters.Mixer.Editor
             if (Building) return;
             EditorApplication.update -= WatchBuild;
             if (running != null && running.IsFaulted) UnityEngine.Debug.LogWarning("[Mixer] The project's content index could not be built: " + running.Exception?.GetBaseException().Message);
+            Generation++;
             Updated?.Invoke();
         }
 
@@ -254,23 +258,59 @@ namespace Orbiters.Mixer.Editor
         public static List<Hit> Search(SearchPattern pattern, Func<string, bool> inScope, int limit = 300)
         {
             Refresh();
+            return Hits(pattern, inScope, limit, default);
+        }
+
+        /// <summary>The same, read on a worker: a rare word goes through every value of the project. <paramref name="inScope"/> is asked there.</summary>
+        public static Task<List<Hit>> SearchAsync(SearchPattern pattern, Func<string, bool> inScope, int limit, CancellationToken stop)
+        {
+            Refresh();
+            return Task.Run(() => Hits(pattern, inScope, limit, stop), stop);
+        }
+
+        private static List<Hit> Hits(SearchPattern pattern, Func<string, bool> inScope, int limit, CancellationToken stop)
+        {
             var hits = new List<Hit>();
             if (pattern == null || pattern.IsEmpty) return hits;
-            lock (Gate)
+            KeyValuePair<string, FileEntry>[] candidates;
+            // Entries are replaced, never changed: read outside the lock.
+            lock (Gate) candidates = files.ToArray();
+            if (inScope != null) candidates = Array.FindAll(candidates, pair => inScope(pair.Key));
+            // A word is looked for on every core: a project holds a million values, half a second for each key typed.
+            if (!pattern.IsRegex) return Hits(pattern, candidates, limit, stop);
+            foreach (var pair in candidates)
             {
-                foreach (var pair in files)
+                stop.ThrowIfCancellationRequested();
+                // An expression found too slow matches nothing more: the rest is not walked.
+                if (pattern.TooSlow) break;
+                var entry = pair.Value;
+                for (int i = 0; i < entry.Values.Length; i++)
                 {
-                    // An expression found too slow matches nothing more: the rest is not walked.
-                    if (pattern.TooSlow) break;
-                    if (inScope != null && !inScope(pair.Key)) continue;
-                    var entry = pair.Value;
-                    for (int i = 0; i < entry.Values.Length; i++)
-                    {
-                        if (!pattern.Matches(entry.Values[i])) continue;
-                        hits.Add(new Hit { Path = pair.Key, Label = Label(entry.Keys[i], entry.Values[i]), Value = Readable(entry.Values[i]) });
-                        break;
-                    }
-                    if (hits.Count >= limit) break;
+                    if (!pattern.Matches(entry.Values[i])) continue;
+                    hits.Add(new Hit { Path = pair.Key, Label = Label(entry.Keys[i], entry.Values[i]), Value = Readable(entry.Values[i]) });
+                    break;
+                }
+                if (hits.Count >= limit) break;
+            }
+            return hits;
+        }
+
+        // The first files holding the word, in their order: a block of files at a time, so that a common word stops early.
+        private static List<Hit> Hits(SearchPattern word, KeyValuePair<string, FileEntry>[] candidates, int limit, CancellationToken stop)
+        {
+            const int Block = 256;
+            var hits = new List<Hit>();
+            var at = new int[candidates.Length];
+            for (int from = 0; from < candidates.Length && hits.Count < limit; from += Block)
+            {
+                stop.ThrowIfCancellationRequested();
+                int to = Math.Min(candidates.Length, from + Block);
+                Parallel.For(from, to, i => at[i] = Array.FindIndex(candidates[i].Value.Values, word.Matches));
+                for (int i = from; i < to && hits.Count < limit; i++)
+                {
+                    if (at[i] < 0) continue;
+                    var entry = candidates[i].Value;
+                    hits.Add(new Hit { Path = candidates[i].Key, Label = Label(entry.Keys[at[i]], entry.Values[at[i]]), Value = Readable(entry.Values[at[i]]) });
                 }
             }
             return hits;

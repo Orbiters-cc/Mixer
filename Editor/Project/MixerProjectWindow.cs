@@ -84,6 +84,7 @@ namespace Orbiters.Mixer.Editor
             ProjectPreviews.Changed -= OnAssetsChanged;
             UnhookUnity();
             keys?.Stop();
+            StopContentSearch();
             // A background tab never built its rows: its folds are still the ones kept.
             if (!built) return;
             treeOpen = treeOpenSet.ToList();
@@ -211,7 +212,7 @@ namespace Orbiters.Mixer.Editor
             filterButton.Add(filterCount);
             MixerUi.Press(filterButton, ShowFilterMenu);
             starButton = MixerUi.Icon(IconGlyph.Star, "Save this search to Favourites", ToggleSavedSearch, "mxp-star");
-            searchOptions = new MixerSearch(searchField, "Project", () => { if (Searching) RebuildNow(); }, starButton, filterButton);
+            searchOptions = new MixerSearch(searchField, "Project", () => { if (Searching) RequestRebuild(); }, starButton, filterButton);
             bar.Add(searchField);
             sortButton = new Button { text = string.Empty };
             sortButton.AddToClassList("mxp-sort");
@@ -253,7 +254,7 @@ namespace Orbiters.Mixer.Editor
         private void ShowFilterMenu()
         {
             var menu = new GenericMenu();
-            void Kind(string name, ProjectKinds kind) => menu.AddItem(new GUIContent(name), (kinds & kind) != 0, () => { kinds ^= kind; SyncTopBar(); RebuildNow(); });
+            void Kind(string name, ProjectKinds kind) => menu.AddItem(new GUIContent(name), (kinds & kind) != 0, () => { kinds ^= kind; SyncTopBar(); RequestRebuild(); });
             Kind("Scenes", ProjectKinds.Scenes);
             Kind("Prefabs", ProjectKinds.Prefabs);
             Kind("Models", ProjectKinds.Models);
@@ -277,7 +278,7 @@ namespace Orbiters.Mixer.Editor
                 }
             }
             menu.AddSeparator("");
-            if (kinds != ProjectKinds.None) menu.AddItem(new GUIContent("Show everything"), false, () => { kinds = ProjectKinds.None; SyncTopBar(); RebuildNow(); });
+            if (kinds != ProjectKinds.None) menu.AddItem(new GUIContent("Show everything"), false, () => { kinds = ProjectKinds.None; SyncTopBar(); RequestRebuild(); });
             else menu.AddDisabledItem(new GUIContent("Show everything"));
             menu.DropDown(filterButton.worldBound);
         }
@@ -285,7 +286,7 @@ namespace Orbiters.Mixer.Editor
         private void ShowSortMenu()
         {
             var menu = new GenericMenu();
-            void Sort(string name, ProjectSort value) => menu.AddItem(new GUIContent(name), sort == value, () => { sort = value; SyncTopBar(); RebuildNow(); });
+            void Sort(string name, ProjectSort value) => menu.AddItem(new GUIContent(name), sort == value, () => { sort = value; SyncTopBar(); RequestRebuild(); });
             Sort("Name", ProjectSort.Name);
             Sort("Date added (newest first)", ProjectSort.Added);
             Sort("Date modified (newest first)", ProjectSort.Modified);
@@ -325,6 +326,8 @@ namespace Orbiters.Mixer.Editor
             if (!visible || !(dirty || treeDirty)) return;
             // Imports come in bursts and every key typed in the search asks again: one rebuild per 80 ms (120 searching).
             if (now - lastRebuild < (Searching ? 0.12 : 0.08)) return;
+            // What the assets hold is searched on a worker first: the field takes keys meanwhile.
+            if (dirty && Searching && !ContentsSearched()) return;
             RebuildNow();
         }
 
