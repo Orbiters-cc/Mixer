@@ -53,6 +53,29 @@ namespace Orbiters.Mixer.Editor.Tests
         }
 
         [Test]
+        public void UnchangedRowsWithoutLightsKeepTheirPictures()
+        {
+            var model = new HierarchyModel();
+            var filter = new HierarchyFilter { Pattern = new Toolkit.Editor.SearchPattern("Child", false, false) };
+            var go = root.transform.Find("Child 0").gameObject;
+            model.Refresh(filter);
+            var row = model.Known(go.GetInstanceID());
+            int picture = row.PictureRevision;
+            model.RefreshAfterChange(filter);
+            model.RefreshAfterChange(filter);
+            Assert.That(row.PictureRevision, Is.EqualTo(picture));
+            Assert.That(ReferenceEquals(row.Light, null), Is.True);
+
+            var light = go.AddComponent<Light>();
+            model.RefreshAfterChange(filter);
+            Assert.That(row.Light, Is.SameAs(light));
+            Object.DestroyImmediate(light);
+            model.RefreshAfterChange(filter);
+            Assert.That(ReferenceEquals(row.Light, null), Is.True);
+            Assert.That(model.Verify(filter), Is.Empty);
+        }
+
+        [Test]
         public void CutThenPasteMovesTheObjectsAndKeepsWhatPointsAtThem()
         {
             var moving = root.transform.Find("Child 0").gameObject;
