@@ -1,7 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq.Expressions;
+using System.Reflection.Emit;
 using System.Reflection;
 using Orbiters.Toolkit.Editor;
 using UnityEditor;
@@ -120,15 +120,27 @@ namespace Orbiters.Mixer.Editor
 
         private static Func<object, T> Getter<T>(FieldInfo field)
         {
-            var target = Expression.Parameter(typeof(object), "target");
-            return Expression.Lambda<Func<object, T>>(Expression.Field(Expression.Convert(target, field.DeclaringType), field), target).Compile();
+            // The caller checked the exact field type. Emit the field access directly: compiling the
+            // first expression tree warms up the whole expression compiler on every domain reload.
+            var read = new DynamicMethod("get_" + field.Name, typeof(T), new[] { typeof(object) }, field.DeclaringType, true);
+            var il = read.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Castclass, field.DeclaringType);
+            il.Emit(OpCodes.Ldfld, field);
+            il.Emit(OpCodes.Ret);
+            return (Func<object, T>)read.CreateDelegate(typeof(Func<object, T>));
         }
 
         private static Action<object, T> Setter<T>(FieldInfo field)
         {
-            var target = Expression.Parameter(typeof(object), "target");
-            var value = Expression.Parameter(typeof(T), "value");
-            return Expression.Lambda<Action<object, T>>(Expression.Assign(Expression.Field(Expression.Convert(target, field.DeclaringType), field), value), target, value).Compile();
+            var write = new DynamicMethod("set_" + field.Name, typeof(void), new[] { typeof(object), typeof(T) }, field.DeclaringType, true);
+            var il = write.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Castclass, field.DeclaringType);
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Stfld, field);
+            il.Emit(OpCodes.Ret);
+            return (Action<object, T>)write.CreateDelegate(typeof(Action<object, T>));
         }
 
         private static void OnRefreshHierarchy() => HierarchyRepaint?.Invoke();
