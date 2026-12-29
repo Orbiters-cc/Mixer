@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -109,6 +110,23 @@ namespace Orbiters.Logger.Editor
         /// </summary>
         internal static IEnumerator<SceneFiles> DependenciesInSteps(SceneDigest digest, double milliseconds)
         {
+            // A move or reimport can also affect a path already visited while the worker was reading.
+            while (true)
+            {
+                uint version = AssetDatabase.GlobalArtifactDependencyVersion;
+                using var walk = Walk(digest, milliseconds);
+                while (walk.MoveNext() && version == AssetDatabase.GlobalArtifactDependencyVersion)
+                {
+                    yield return walk.Current;
+                    if (walk.Current != null) yield break;
+                }
+
+                yield return null;
+            }
+        }
+
+        private static IEnumerator<SceneFiles> Walk(SceneDigest digest, double milliseconds)
+        {
             var seen = new HashSet<string>(digest.Paths, StringComparer.Ordinal);
             var left = new Stack<string>(seen);
             var physical = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -116,10 +134,30 @@ namespace Orbiters.Logger.Editor
             while (left.Count > 0)
             {
                 string path = left.Pop();
-                physical[path] = Physical(path);
-                foreach (string used in AssetDatabase.GetDependencies(path, false))
+                string file = physical[path] = Physical(path);
+                bool empty = false;
+                if (StandaloneMesh.Candidate(path, file, out var stamp))
                 {
-                    if (seen.Add(used)) left.Push(used);
+                    empty = StandaloneMesh.Known(path, stamp);
+                    if (!empty)
+                    {
+                        var scan = Task.Run(() => StandaloneMesh.Check(file, stamp.Guid));
+                        while (!scan.IsCompleted)
+                        {
+                            yield return null;
+                            watch.Restart();
+                        }
+
+                        empty = scan.Status == TaskStatus.RanToCompletion && scan.Result && StandaloneMesh.Remember(path, file, stamp);
+                    }
+                }
+
+                if (!empty)
+                {
+                    foreach (string used in AssetDatabase.GetDependencies(path, false))
+                    {
+                        if (seen.Add(used)) left.Push(used);
+                    }
                 }
 
                 if (watch.Elapsed.TotalMilliseconds < milliseconds)

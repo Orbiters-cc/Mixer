@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace Orbiters.Logger.Editor.Tests
@@ -12,6 +13,85 @@ namespace Orbiters.Logger.Editor.Tests
         private const string Token = "orbit-0123abcd-4567ef01-89abcdef-08-10-2026";
 
         private static ReportPrivacy Privacy() => new ReportPrivacy(Home, "s3cret-session-value");
+
+        [Test]
+        public void OnlyOneSelfContainedNativeMeshCanSkipUnity()
+        {
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".asset");
+            const string guid = "0123456789abcdef0123456789abcdef";
+            const string header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!43 &4300000\nMesh:\n";
+            const string tail = "\n  m_StreamData:\n    serializedVersion: 2\n    offset: 0\n    size: 0\n    path: \n";
+            const string meta = "fileFormatVersion: 2\nguid: " + guid +
+                "\nNativeFormatImporter:\n  externalObjects: {}\n  mainObjectFileID: 4300000\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n";
+            try
+            {
+                File.WriteAllText(path + ".meta", meta);
+                string prefix = header.PadRight(128 * 1024 - 2);
+                bool Check(string text)
+                {
+                    File.WriteAllText(path, text);
+                    return StandaloneMesh.Check(path, guid);
+                }
+
+                Assert.True(Check(prefix + tail));
+                Assert.True(Check((prefix + tail).Replace("\n", "\r\n")));
+                Assert.False(Check(prefix + "guid: " + guid + tail), "split key");
+                Assert.False(Check(prefix + "--- !u!21 &2100000\nMaterial:" + tail), "split document");
+                Assert.False(Check(prefix + "m_Name: \"guid: " + guid + "\"" + tail), "leave quoted strings to Unity");
+                Assert.False(Check(prefix + "\0" + tail));
+                Assert.False(Check(prefix + tail + "file.resS"));
+                Assert.False(Check(prefix));
+                Assert.False(Check(new string('\0', 1024)));
+                File.WriteAllText(path + ".meta", meta.Replace("{}", "{fileID: 1, guid: " + guid + "}"));
+                Assert.False(Check(prefix + tail));
+            }
+            finally
+            {
+                File.Delete(path);
+                File.Delete(path + ".meta");
+            }
+        }
+
+        [UnityEngine.TestTools.UnityTest]
+        public System.Collections.IEnumerator AChangedMeshWithAHiddenMaterialStillIncludesItsTexture()
+        {
+            string folder = "Assets/ReportMesh-" + Guid.NewGuid().ToString("N");
+            AssetDatabase.CreateFolder("Assets", Path.GetFileName(folder));
+            try
+            {
+                string path = folder + "/Mesh.asset";
+                string texturePath = folder + "/Source.asset";
+                var texture = new Texture2D(2, 2);
+                AssetDatabase.CreateAsset(texture, texturePath);
+                var mesh = new Mesh { name = "Body", vertices = new Vector3[60000] };
+                AssetDatabase.CreateAsset(mesh, path);
+                var digest = new SceneDigest();
+                digest.Paths.Add(path);
+                using var walk = SceneReport.DependenciesInSteps(digest, 0);
+                Assert.IsTrue(walk.MoveNext());
+                Assert.IsNull(walk.Current);
+
+                // Replace a plain mesh while the walk is suspended. The prior answer must never be published.
+                var material = new Material(Shader.Find("Standard")) { hideFlags = HideFlags.HideInHierarchy, mainTexture = texture };
+                AssetDatabase.AddObjectToAsset(material, mesh);
+                AssetDatabase.SaveAssets();
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                var unity = SceneReport.Dependencies(digest);
+                CollectionAssert.Contains(unity.Paths, texturePath);
+                double deadline = EditorApplication.timeSinceStartup + 10;
+                while (walk.MoveNext() && walk.Current == null && EditorApplication.timeSinceStartup < deadline) yield return null;
+                Assert.IsNotNull(walk.Current);
+                CollectionAssert.AreEqual(unity.Paths, walk.Current.Paths);
+                CollectionAssert.AreEqual(unity.Physical, walk.Current.Physical);
+                SceneReport.Measure(unity);
+                SceneReport.Measure(walk.Current);
+                CollectionAssert.AreEqual(unity.Sizes, walk.Current.Sizes);
+            }
+            finally
+            {
+                AssetDatabase.DeleteAsset(folder);
+            }
+        }
 
         [Test]
         public void MasksTheUserFolderInEverySpelling()
