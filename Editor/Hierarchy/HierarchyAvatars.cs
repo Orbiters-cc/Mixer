@@ -121,13 +121,11 @@ namespace Orbiters.Mixer.Editor
         /// Whether <paramref name="go"/> roots an avatar whose armature is worth finding: a VRChat avatar, a humanoid
         /// Animator, or a model placed whole (a generic rig, imported without an Avatar) with skinned meshes.
         /// </summary>
-        public static bool IsAvatarRoot(GameObject go)
+        internal static bool IsAvatarRoot(GameObject go, bool vrchat, Animator animator, bool prefabRoot)
         {
-            if (go == null) return false;
-            if (IsVrchatAvatar(go)) return true;
-            var animator = go.GetComponent<Animator>();
+            if (vrchat) return true;
             if (animator != null && animator.isHuman && animator.avatar != null && animator.avatar.isValid) return true;
-            return PrefabUtility.IsAnyPrefabInstanceRoot(go) && PrefabUtility.GetPrefabAssetType(go) == PrefabAssetType.Model &&
+            return prefabRoot && PrefabUtility.GetPrefabAssetType(go) == PrefabAssetType.Model &&
                    go.GetComponentInChildren<SkinnedMeshRenderer>(true) != null;
         }
 

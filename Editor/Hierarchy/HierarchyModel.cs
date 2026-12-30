@@ -74,7 +74,8 @@ namespace Orbiters.Mixer.Editor
         /// made active or not, objects added, removed or moved. A picture key worked out at one count holds until the next.
         /// </summary>
         internal int PictureRevision;
-        internal void ForgetComponents() => components = null;
+        internal void SetComponents(Component[] value) => components = value;
+        internal int ShownMeshId;
         /// <summary>The components as last read, or null (not read since they were forgotten).</summary>
         internal Component[] KnownComponents => components;
         /// <summary>The change (HierarchyModel's epoch) after which the cheap facts (name, activity, children) and the
@@ -395,8 +396,9 @@ namespace Orbiters.Mixer.Editor
             return false;
         }
 
-        // The facts of one object that only a change of the object itself changes, read at most once per pass. What
-        // changed makes its avatar tools be asked again and a narrowed search not be reused.
+        private readonly List<Component> components = new List<Component>();
+
+        // Read once per pass. Changes invalidate avatar tools and the previous search's matches.
         private void RefreshFacts(HierarchyRow node)
         {
             if (!node.FactsStale && node.FactsEpoch == epoch) return;
@@ -404,18 +406,50 @@ namespace Orbiters.Mixer.Editor
             var go = node.Object;
             string name = go.name;
             bool prefabInstance = PrefabUtility.IsPartOfPrefabInstance(go);
-            bool prefabRoot = PrefabUtility.IsAnyPrefabInstanceRoot(go);
-            bool prefabMissing = PrefabUtility.IsPrefabAssetMissing(go);
-            bool missingScript = GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(go) > 0;
-            bool vrchat = HierarchyAvatars.IsVrchatAvatar(go);
-            var light = go.GetComponent<Light>();
-            bool avatarRoot = HierarchyAvatars.IsAvatarRoot(go);
-            var before = node.KnownComponents;
-            node.ForgetComponents();
-            var components = node.Components;
+            bool prefabRoot = prefabInstance && PrefabUtility.IsAnyPrefabInstanceRoot(go);
+            bool prefabMissing = prefabInstance && PrefabUtility.IsPrefabAssetMissing(go);
+
+            // The component array is also what the row and its search use. Keep it when unchanged.
+            // GetComponent<Light> in the editor can give a different null stand-in at each read.
+            go.GetComponents(components);
+            bool unchanged = SameComponents(node.KnownComponents, components);
+            if (!unchanged) node.SetComponents(components.ToArray());
+            Light light = null;
+            Animator animator = null;
+            MeshFilter filter = null;
+            SkinnedMeshRenderer skin = null;
+            bool renderer = false, script = false, missingScript = false;
+            foreach (var component in components)
+            {
+                switch (component)
+                {
+                    case null: missingScript = true; break;
+                    case Light l: light ??= l; break;
+                    case Animator a: animator ??= a; break;
+                    case MeshFilter f: filter ??= f; break;
+                    case MeshRenderer _: renderer = true; break;
+                    case SkinnedMeshRenderer r: skin ??= r; break;
+                    case MonoBehaviour behaviour:
+                        if (behaviour == null) missingScript = true;
+                        else script = true;
+                        break;
+                }
+            }
+            components.Clear();
+            bool vrchat = script && HierarchyAvatars.IsVrchatAvatar(go);
+            bool avatarRoot = HierarchyAvatars.IsAvatarRoot(go, vrchat, animator, prefabRoot);
+            var mesh = skin != null ? skin.sharedMesh : null;
+            if (mesh == null && renderer && filter != null) mesh = filter.sharedMesh;
+            bool own = mesh != null;
+            int meshId = own ? mesh.GetInstanceID() : 0;
+            if (own != node.OwnMesh || meshId != node.ShownMeshId)
+                MarkCachedUp(node, Mark.Meshes | Mark.Tools | Mark.Picture);
+            node.ShownMeshId = meshId;
+            node.OwnMesh = own;
+            node.OwnMeshStale = false;
             bool same = !node.FactsStale && name == node.Name && prefabInstance == node.PrefabInstance && prefabRoot == node.PrefabRoot
                         && prefabMissing == node.PrefabMissing && missingScript == node.MissingScript && vrchat == node.VrchatAvatar
-                        && ReferenceEquals(light, node.Light) && avatarRoot == node.AvatarRoot && SameComponents(before, components);
+                        && ReferenceEquals(light, node.Light) && avatarRoot == node.AvatarRoot && unchanged;
             node.Name = name;
             node.PrefabInstance = prefabInstance;
             node.PrefabRoot = prefabRoot;
@@ -428,15 +462,14 @@ namespace Orbiters.Mixer.Editor
             if (same) return;
             node.ToolsStale = true;
             node.ActiveStale = true;
-            node.OwnMeshStale = true;
             MarkCachedUp(node, Mark.Meshes | Mark.Picture);
             revision++;
         }
 
-        private static bool SameComponents(Component[] before, Component[] now)
+        private static bool SameComponents(Component[] before, List<Component> now)
         {
-            if (before == null || before.Length != now.Length) return false;
-            for (int i = 0; i < now.Length; i++) if (!ReferenceEquals(before[i], now[i])) return false;
+            if (before == null || before.Length != now.Count) return false;
+            for (int i = 0; i < now.Count; i++) if (!ReferenceEquals(before[i], now[i])) return false;
             return true;
         }
 
@@ -518,13 +551,7 @@ namespace Orbiters.Mixer.Editor
             int objects = 0;
             // Every row listed reads its components, prefab state and own mesh again once per change.
             foreach (var row in Rows)
-                {
-                    if (row.IsScene || row.Object == null || row.FactsEpoch == epoch) continue;
-                    RefreshFacts(row);
-                    bool own = row.OwnMesh;
-                    row.OwnMeshStale = true;
-                    if (OwnMeshOf(row) != own) MarkCachedUp(row, Mark.Meshes | Mark.Tools | Mark.Picture);
-                }
+                if (!row.IsScene && row.Object != null && row.FactsEpoch != epoch) RefreshFacts(row);
 
             // Every avatar shown is scanned first, so a row knows it is a bone whatever comes first.
             foreach (var row in Rows)
@@ -780,8 +807,10 @@ namespace Orbiters.Mixer.Editor
                     nodes.TryGetValue(t.gameObject.GetInstanceID(), out var node);
                     if (component is Transform)
                     {
-                        // Moving, turning, posing: only a light's ball (and its detail) shows it.
-                        if (node != null && node.Light != null && update == HierarchyUpdate.None) update = HierarchyUpdate.Rebind;
+                        // Moving, turning, posing: only a light's ball (and its detail) shows it at once. The pictures from
+                        // here up are looked at again when their rows are next bound (a pose is part of their key).
+                        if (node == null || node.Light == null) MarkUp(t, Mark.Picture);
+                        else if (update == HierarchyUpdate.None) update = HierarchyUpdate.Rebind;
                         continue;
                     }
                     if (component is Renderer || component is MeshFilter)
