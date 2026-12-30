@@ -45,7 +45,9 @@ namespace Orbiters.Logger.Editor
         private static double deadline;
         private static double nextPoll;
         private static int busy;
-        private static string foundBlock;
+        // A complete tree was found: foundTree holds it, or null when its text can't be read.
+        private static bool found;
+        private static Tree foundTree;
         private static long foundEnd;
         private static TimingProfile measured;
 
@@ -243,6 +245,12 @@ namespace Orbiters.Logger.Editor
             nextPoll = now + 0.4d;
             try
             {
+                // Observe the completed worker's tree before consuming it or starting the next worker.
+                if (Volatile.Read(ref busy) != 0)
+                {
+                    return;
+                }
+
                 if (measured != null)
                 {
                     Publish(measured);
@@ -251,32 +259,29 @@ namespace Orbiters.Logger.Editor
                     return;
                 }
 
-                if (foundBlock != null)
+                if (found)
                 {
-                    // Sources come from the compilation pipeline and the type cache: main thread.
-                    string block = foundBlock;
-                    foundBlock = null;
+                    var tree = foundTree;
+                    found = false;
+                    foundTree = null;
+                    // Past it in any case: one that can't be read (a message quoting the header) would otherwise be found
+                    // again at every poll, and this reload's own tree after it never.
                     SessionState.SetString(OffsetKey, foundEnd.ToString(CultureInfo.InvariantCulture));
-                    var sources = AssemblySources.Take();
-                    Run(() =>
+                    if (tree == null)
                     {
-                        var profile = Parse(block, sources);
-                        if (profile != null)
-                        {
-                            measured = profile;
-                        }
-                    });
+                        return;
+                    }
+
+                    // Unity's compilation pipeline and type cache need the main thread. A plain engine tree
+                    // never asks for an owner, so skip the entire snapshot on an ordinary reload.
+                    var sources = tree.NeedsSources ? AssemblySources.Take() : null;
+                    Run(() => measured = tree.Profile(sources));
                     return;
                 }
 
                 if (now > deadline)
                 {
                     Stop();
-                    return;
-                }
-
-                if (Volatile.Read(ref busy) != 0)
-                {
                     return;
                 }
 
@@ -304,7 +309,8 @@ namespace Orbiters.Logger.Editor
                     if (TryFindBlock(path, offset, length, search, out string block, out long end))
                     {
                         foundEnd = end;
-                        foundBlock = block;
+                        found = true;
+                        foundTree = ReadTree(block);
                     }
                 });
             }
@@ -503,10 +509,85 @@ namespace Orbiters.Logger.Editor
             public readonly List<Node> Children = new List<Node>();
             public double Claimed;
             public bool Attributed;
+            public (string Prefix, string Phase) Part;
         }
 
         /// <summary>Reads a "Domain Reload Profiling" tree into a profile, each entry given to its package.</summary>
-        internal static TimingProfile Parse(string block, AssemblySources sources)
+        internal static TimingProfile Parse(string block, AssemblySources sources) => ReadTree(block)?.Profile(sources);
+
+        internal sealed class Tree
+        {
+            private readonly Node root = new Node { Name = string.Empty };
+            private readonly double total;
+            internal bool NeedsSources { get; private set; }
+
+            internal Tree(double total, string[] lines)
+            {
+                this.total = total;
+                Read(lines);
+            }
+
+            internal TimingProfile Profile(AssemblySources sources)
+            {
+                var profile = new TimingProfile { Kind = TimingKind.ScriptReload, TotalMilliseconds = total };
+                Attribute(root, profile, sources);
+                AddEngineParts(root, profile);
+                return profile;
+            }
+
+            private void Read(string[] lines)
+            {
+                var path = new List<Node> { root };
+                for (int i = 1; i < lines.Length; i++)
+                {
+                    string raw = lines[i].TrimEnd('\r');
+                    int depth = 0;
+                    while (depth < raw.Length && raw[depth] == '\t')
+                    {
+                        depth++;
+                    }
+
+                    if (depth == 0)
+                    {
+                        continue;
+                    }
+
+                    var match = LinePattern.Match(raw.Substring(depth));
+                    if (!match.Success)
+                    {
+                        continue;
+                    }
+
+                    string ms = match.Groups["ms"].Success ? match.Groups["ms"].Value : match.Groups["ms2"].Value;
+                    var node = new Node
+                    {
+                        Name = match.Groups["name"].Value.Trim(),
+                        Milliseconds = double.Parse(ms, CultureInfo.InvariantCulture),
+                        Count = match.Groups["count"].Success ? int.Parse(match.Groups["count"].Value, CultureInfo.InvariantCulture) : 1
+                    };
+                    foreach (var part in Parts)
+                    {
+                        if (node.Name.StartsWith(part.Prefix, StringComparison.Ordinal))
+                        {
+                            node.Part = part;
+                            NeedsSources = true;
+                            break;
+                        }
+                    }
+
+                    while (path.Count > depth)
+                    {
+                        path.RemoveAt(path.Count - 1);
+                    }
+
+                    node.Parent = path[path.Count - 1];
+                    node.Parent.Children.Add(node);
+                    path.Add(node);
+                }
+            }
+        }
+
+        internal static Tree ReadTree(string block)
         {
             if (string.IsNullOrEmpty(block) || !block.StartsWith(Header, StringComparison.Ordinal))
             {
@@ -525,52 +606,21 @@ namespace Orbiters.Logger.Editor
                 return null;
             }
 
-            var root = new Node { Name = string.Empty };
-            var path = new List<Node> { root };
-            for (int i = 1; i < lines.Length; i++)
-            {
-                string raw = lines[i].TrimEnd('\r');
-                int depth = 0;
-                while (depth < raw.Length && raw[depth] == '\t')
-                {
-                    depth++;
-                }
-
-                if (depth == 0)
-                {
-                    continue;
-                }
-
-                var match = LinePattern.Match(raw.Substring(depth));
-                if (!match.Success)
-                {
-                    continue;
-                }
-
-                string ms = match.Groups["ms"].Success ? match.Groups["ms"].Value : match.Groups["ms2"].Value;
-                var node = new Node
-                {
-                    Name = match.Groups["name"].Value.Trim(),
-                    Milliseconds = double.Parse(ms, CultureInfo.InvariantCulture),
-                    Count = match.Groups["count"].Success ? int.Parse(match.Groups["count"].Value, CultureInfo.InvariantCulture) : 1
-                };
-                while (path.Count > depth)
-                {
-                    path.RemoveAt(path.Count - 1);
-                }
-
-                node.Parent = path[path.Count - 1];
-                node.Parent.Children.Add(node);
-                path.Add(node);
-            }
-
-            var profile = new TimingProfile { Kind = TimingKind.ScriptReload, TotalMilliseconds = total };
-            // The type index (a GetTypes sweep of every loaded assembly) is built by the first lookup that needs it: a
-            // tree of engine steps only, the usual one without measuring by package, never builds it.
-            Attribute(root, profile, sources);
-            AddEngineParts(root, profile);
-            return profile;
+            return new Tree(total, lines);
         }
+
+        private const string Startup = "InitializeOnLoad ";
+        private const string Before = "AssemblyReloadEvents.beforeAssemblyReload: ";
+        private const string After = "AssemblyReloadEvents.afterAssemblyReload: ";
+        private static readonly (string Prefix, string Phase)[] Parts =
+        {
+            (Startup, "Startup code"),
+            (Before, "Before the reload"),
+            (After, "After the reload"),
+            ("AwakeInstanceAfterBackupRestoration(", "Windows restored"),
+            ("RestoringBackedupData(", "Editor state restored"),
+            ("RebuildManagedInstance(", "Editor state restored")
+        };
 
         // Entries that belong to a package (startup code, callbacks, restored windows) become parts; their children
         // are already in their time.
@@ -602,10 +652,11 @@ namespace Orbiters.Logger.Editor
         private static TimingPart? PartFor(Node node, Node parent, AssemblySources sources)
         {
             string name = node.Name;
-            const string startup = "InitializeOnLoad ";
-            if (name.StartsWith(startup, StringComparison.Ordinal))
+            var (prefix, phase) = node.Part;
+            if (prefix == null) return null;
+            if (prefix == Startup)
             {
-                string what = name.Substring(startup.Length).Trim();
+                string what = name.Substring(prefix.Length).Trim();
                 if (parent.Name == "ProcessInitializeOnLoadMethodAttributes")
                 {
                     // Its child names the method in full: ProcessInitializeOnLoadMethodAttribute(VF.Hooks.VFInitHook::Init).
@@ -626,20 +677,11 @@ namespace Orbiters.Logger.Editor
                     return new TimingPart(Source(sources, s => s.ForTypeName(type), type), "Startup methods", what, node.Milliseconds);
                 }
 
-                return new TimingPart(Source(sources, s => s.ForStartupType(what), what), "Startup code", what, node.Milliseconds);
+                return new TimingPart(Source(sources, s => s.ForStartupType(what), what), phase, what, node.Milliseconds);
             }
 
-            foreach (var (prefix, phase) in new[]
-                     {
-                         ("AssemblyReloadEvents.beforeAssemblyReload: ", "Before the reload"),
-                         ("AssemblyReloadEvents.afterAssemblyReload: ", "After the reload")
-                     })
+            if (prefix == Before || prefix == After)
             {
-                if (!name.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
                 string handler = name.Substring(prefix.Length).Trim();
                 const string callback = "callback in ";
                 string type = handler.StartsWith(callback, StringComparison.Ordinal) ? handler.Substring(callback.Length) : handler;
@@ -647,31 +689,16 @@ namespace Orbiters.Logger.Editor
                 return new TimingPart(Source(sources, s => s.ForTypeName(type), type), phase, Times(label, node.Count), node.Milliseconds);
             }
 
-            foreach (var (prefix, phase) in new[]
-                     {
-                         ("AwakeInstanceAfterBackupRestoration(", "Windows restored"),
-                         ("RestoringBackedupData(", "Editor state restored"),
-                         ("RebuildManagedInstance(", "Editor state restored")
-                     })
+            var match = ScriptObject.Match(name);
+            string objectType = match.Success ? match.Groups["type"].Value.Trim() : string.Empty;
+            string assembly = match.Success && match.Groups["assembly"].Success ? match.Groups["assembly"].Value.Trim() : string.Empty;
+            if (objectType.Length == 0 || objectType == "<none>")
             {
-                if (!name.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                var match = ScriptObject.Match(name);
-                string type = match.Success ? match.Groups["type"].Value.Trim() : string.Empty;
-                string assembly = match.Success && match.Groups["assembly"].Success ? match.Groups["assembly"].Value.Trim() : string.Empty;
-                if (type.Length == 0 || type == "<none>")
-                {
-                    return new TimingPart(TimingProfile.UnitySource, phase, "Unnamed objects", node.Milliseconds);
-                }
-
-                string source = sources != null ? sources.ForType(type, assembly) : SourceCatalog.NameForNamespace(type) ?? TimingProfile.UnitySource;
-                return new TimingPart(source, phase, Times(Short(type), node.Count), node.Milliseconds);
+                return new TimingPart(TimingProfile.UnitySource, phase, "Unnamed objects", node.Milliseconds);
             }
 
-            return null;
+            string source = sources != null ? sources.ForType(objectType, assembly) : SourceCatalog.NameForNamespace(objectType) ?? TimingProfile.UnitySource;
+            return new TimingPart(source, phase, Times(Short(objectType), node.Count), node.Milliseconds);
         }
 
         // What no package claimed, by the reload's own steps: its top steps, and the second level of the two big ones.

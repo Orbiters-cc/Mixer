@@ -64,6 +64,34 @@ namespace Orbiters.Logger.Editor.Tests
         }
 
         [Test]
+        public void OnlyParsedPackageEntriesNeedAnAssemblySnapshot()
+        {
+            var sources = AssemblySources.Take();
+            void Check(string block, bool detailed)
+            {
+                var tree = ReloadTimings.ReadTree(block);
+                Assert.AreEqual(detailed, tree.NeedsSources, block);
+                Assert.AreEqual(ReloadTimings.Parse(block, sources).Format(), tree.Profile(tree.NeedsSources ? sources : null).Format());
+            }
+
+            const string head = "Domain Reload Profiling: 8ms\r\n\tFinalizeReload: 8ms\r\n\t\t";
+            Check(head + "BeforeProcessingInitializeOnLoad: 8ms\r\n\tInitializeOnLoad Bad line", false);
+            Check(Block, true);
+            foreach (string entry in new[]
+            {
+                "InitializeOnLoad LogCapture",
+                "AssemblyReloadEvents.beforeAssemblyReload: Orbiters.Logger.Editor.LogCapture.BeforeReload",
+                "AssemblyReloadEvents.afterAssemblyReload: callback in VF.Utils.HarmonyUtils",
+                "AwakeInstanceAfterBackupRestoration(MCBEditor, mcb.Editor)",
+                "RestoringBackedupData(MCBEditor, mcb.Editor)",
+                "RebuildManagedInstance(MCBEditor, mcb.Editor)"
+            })
+            {
+                Check(head + entry + " (8ms)\r", true);
+            }
+        }
+
+        [Test]
         public void ReloadTreesAreSplitByPackage()
         {
             var profile = ReloadTimings.Parse(Block, AssemblySources.Take());
