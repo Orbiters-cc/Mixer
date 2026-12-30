@@ -6,6 +6,14 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.9 — 2026-12-30
+
+- **The record of an avatar upload no longer holds your computer's user name.** `.unitgit-releases.json`, committed with the project,
+  now has the name Git signs your commits with, and the bundle's file name without its folder. Records already there are not changed.
+- Error reports wait for your answer to their card (Orbiters Toolkit 0.5.43).
+- The Hierarchy refreshes faster after a change, Get Help lists a scene's files faster, and Unity reloads scripts faster.
+- Needs Orbiters Toolkit 0.5.43.
+
 ## 0.3.8 — 2026-12-28
 
 - **Selecting a mesh with hundreds of blendshapes takes a fifth of a second at most**, instead of 3 to 7 seconds: only the rows you

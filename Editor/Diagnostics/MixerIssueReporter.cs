@@ -14,7 +14,7 @@ namespace Orbiters.Mixer.Editor
     /// (<see cref="Failed"/>, <see cref="GitFailed"/>) and a note when a commit, join, capture or bake ends
     /// (<see cref="Done"/>), through Orbiters Toolkit's shared reporter, which masks them and bounds what is sent. The
     /// console stays free of the Toolkit: its logs are recognised by their stack traces. Nothing leaves before the
-    /// Toolkit's notice (<see cref="Notice"/>, in the Mixer window and the Mixer Hierarchy) was seen once on this computer.
+    /// Toolkit's notice (<see cref="Notice"/>, in the Mixer window and the Mixer Hierarchy) or the switch was answered.
     /// Its switch is <see cref="MixerDiagnosticsSettings"/>.
     /// <para>Mixer's messages name objects, assets and branches, for the person reading the Console: <see cref="Clean"/>
     /// takes them out of what is kept and sent. A new message puts a name between quotes, or gets its rule there.</para>
@@ -93,7 +93,7 @@ namespace Orbiters.Mixer.Editor
             return Quoted.Replace(message, m => CodeName.IsMatch(m.Groups[1].Value) ? m.Value : "[name]");
         }
 
-        /// <summary>The card that says Mixer's diagnostics are sent; it hides itself once answered in any window.</summary>
+        /// <summary>The card that asks about Mixer's diagnostics; it hides itself once answered in any window.</summary>
         internal static DiagnosticsNotice Notice() => new DiagnosticsNotice(Reporter, "in Orbiters settings, under Mixer · Diagnostics");
 
         /// <summary>A failure a window shows without logging it: <paramref name="what"/> says what failed, without any name.</summary>

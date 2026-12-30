@@ -880,6 +880,13 @@ namespace Orbiters.UnitGit.Editor
             return RunGit(GitAccess.Change, LongTimeoutMilliseconds, "push", "-u", remote, branch);
         }
 
+        /// <summary>The name Git signs this repository's commits with (user.name); empty when none is set.</summary>
+        internal string AuthorName()
+        {
+            GitCommandResult name = RunGit(GitAccess.Read, DefaultTimeoutMilliseconds, "config", "--get", "user.name");
+            return name.Success ? FirstNonEmptyLine(name.StandardOutput).Trim() : string.Empty;
+        }
+
         /// <summary>Copies a commit onto the current branch. Conflicts fail and leave Git's cherry-pick in progress.</summary>
         public GitCommandResult CherryPick(string fullHash)
         {

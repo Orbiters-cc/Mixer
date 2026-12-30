@@ -40,6 +40,19 @@ namespace Orbiters.UnitGit.Editor.Tests
             Assert.AreEqual("https://vrchat.com/home/avatar/" + AvatarId, upload.PageUrl);
         }
 
+        // The catalog is committed with the project: nothing in it names the computer's user or their folders.
+        [Test]
+        public void TheCatalogKeepsTheGitNameAndTheBundlesNameAlone()
+        {
+            Assert.AreEqual("avatar.vrca", UnitGitAvatarUpload.BundleName("C:/Users/Jane Doe/AppData/Local/Temp/avatar.vrca"));
+            Assert.AreEqual("avatar.vrca", UnitGitAvatarUpload.BundleName("C:\\Users\\Jane Doe\\avatar.vrca"));
+            Assert.AreEqual(string.Empty, UnitGitAvatarUpload.BundleName(null));
+            using (var repo = UnitGitTestRepo.Create())
+            {
+                Assert.AreEqual("Mixer Git Tests", repo.Git.AuthorName());
+            }
+        }
+
         [Test]
         public void OtherReleasesAreNotUploads()
         {

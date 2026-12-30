@@ -87,6 +87,12 @@ namespace Orbiters.UnitGit.Editor
             return upload;
         }
 
+        /// <summary>
+        /// What the catalog keeps of the uploaded bundle: its name. Its folder is under the person's own user folder, and the
+        /// catalog is committed and shared with the project.
+        /// </summary>
+        internal static string BundleName(string path) => (path ?? string.Empty).Replace('\\', '/').Split('/').Last();
+
         internal static bool IsAvatarUpload(UnitGitReleaseEntry release) =>
             release != null &&
             (string.Equals(release.tool?.Trim(), Tool, StringComparison.OrdinalIgnoreCase) &&

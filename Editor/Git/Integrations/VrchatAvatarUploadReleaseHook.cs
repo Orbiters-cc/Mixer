@@ -308,6 +308,8 @@ namespace Orbiters.UnitGit.Editor
         private static UnitGitReleaseResult ExecuteCommitJob(AvatarUploadCommitJob job)
         {
             var service = new UnitGitService(job.ProjectRoot);
+            // The name Git gives the commit, never the computer's user name.
+            if (job.ReleaseEntry != null) job.ReleaseEntry.author = service.AuthorName();
             return job.InsertReleaseRow
                 ? UnitGitReleases.PublishReleaseAll(job.ReleaseEntry, job.CommitTitle, service, false)
                 : UnitGitReleases.CommitAll(job.CommitTitle, job.CommitBody, service, false);
@@ -369,7 +371,7 @@ namespace Orbiters.UnitGit.Editor
             AddField(fields, UnitGitAvatarUpload.BaseSdkKey, context.SdkBasePackageVersion);
             AddField(fields, UnitGitAvatarUpload.UploadStartedKey, FormatUtc(context.UploadStartedUtc));
             AddField(fields, UnitGitAvatarUpload.UploadSucceededKey, FormatUtc(context.UploadSucceededUtc));
-            AddField(fields, UnitGitAvatarUpload.BundleKey, context.BundlePath);
+            AddField(fields, UnitGitAvatarUpload.BundleKey, UnitGitAvatarUpload.BundleName(context.BundlePath));
 
             return new UnitGitReleaseEntry
             {
@@ -381,7 +383,6 @@ namespace Orbiters.UnitGit.Editor
                 scope = platform,
                 changelog = UnitGitAvatarUpload.DefaultChangelog,
                 date = DateTime.UtcNow.ToString("o"),
-                author = Environment.UserName,
                 thumbnailPath = context.ThumbnailPath,
                 fields = fields
             };
