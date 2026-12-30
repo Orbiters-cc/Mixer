@@ -483,6 +483,25 @@ namespace Orbiters.Mixer.Editor.Tests
             System.IO.File.Delete(path + ".corrupt");
         }
 
+        // Another program holds the autosave a moment (an antivirus, an indexer): the new one waits for it, without a warning.
+        [Test]
+        public void AnAutosaveWaitsForAProgramReadingTheOneBefore()
+        {
+            var target = MixerSession.Edit(renderer);
+            Inflate(target, new Vector3(0.3f, 0.5f, 0f));
+            MixerSession.FlushAutosavesNow();
+            string path = MixerAutosave.PathFor(target.Id);
+            var before = System.IO.File.ReadAllBytes(path);
+            Inflate(target, new Vector3(0.1f, 0.2f, 0f));
+            var held = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read);
+            var release = System.Threading.Tasks.Task.Run(() => { System.Threading.Thread.Sleep(120); held.Dispose(); });
+            MixerAutosave.WriteNow(target);
+            release.Wait();
+            Assert.That(System.IO.File.ReadAllBytes(path), Is.Not.EqualTo(before), "the new autosave is in place");
+            var fresh = new EditTarget(renderer, target.Original, target.Working);
+            Assert.That(MixerAutosave.Restore(fresh), Is.True);
+        }
+
         // The same positions with other triangles (an FBX reimported with its faces changed) are another mesh: an autosave
         // made on the first is not applied to it.
         [Test]

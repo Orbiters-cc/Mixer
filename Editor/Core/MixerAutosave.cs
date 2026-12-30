@@ -4,6 +4,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using Orbiters.Toolkit.Editor;
+using Orbiters.Toolkit.Storage;
 using UnityEngine;
 
 namespace Orbiters.Mixer.Editor
@@ -41,7 +42,14 @@ namespace Orbiters.Mixer.Editor
             }
         }
 
-        public static bool Exists(string targetId) => File.Exists(PathFor(targetId));
+        public static bool Exists(string targetId) => File.Exists(Found(PathFor(targetId)));
+
+        // The file, given back first when Unity ended while a new autosave was taking its place.
+        private static string Found(string path)
+        {
+            lock (gate) SafePaths.TakeBack(path);
+            return path;
+        }
 
         /// <summary>Removes the autosave; a write still running for it is dropped when it ends.</summary>
         public static void Delete(string targetId)
@@ -50,7 +58,7 @@ namespace Orbiters.Mixer.Editor
             lock (gate)
             {
                 newest[p] = ++sequence;
-                try { if (File.Exists(p)) File.Delete(p); } catch (Exception) { }
+                try { SafePaths.DeleteForGood(p); } catch (Exception) { }
             }
         }
 
@@ -96,13 +104,9 @@ namespace Orbiters.Mixer.Editor
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 using (var writer = new BinaryWriter(File.Create(temp))) snapshot.WriteTo(writer);
-                lock (gate)
-                {
-                    if (!newest.TryGetValue(path, out long latest) || latest != seq) { File.Delete(temp); return; }
-                    if (File.Exists(path)) File.Replace(temp, path, null);
-                    else File.Move(temp, path);
-                    warned.Remove(path);
-                }
+                // Another program reading the old autosave (an antivirus, an indexer) refuses the new one for a moment: tried again.
+                if (!SafePaths.PutInPlace(temp, path, gate, () => newest.TryGetValue(path, out long latest) && latest == seq)) { File.Delete(temp); return; }
+                lock (gate) warned.Remove(path);
             }
             catch (Exception e)
             {
@@ -121,7 +125,7 @@ namespace Orbiters.Mixer.Editor
         /// <param name="extendBones">The renderer lost the leaf bones the session added (a scene reopened from its file): give them back.</param>
         public static bool Restore(EditTarget target, bool extendBones = false)
         {
-            string path = PathFor(target.Id);
+            string path = Found(PathFor(target.Id));
             if (!File.Exists(path)) return false;
             try
             {
@@ -147,7 +151,7 @@ namespace Orbiters.Mixer.Editor
         /// </summary>
         public static bool Fits(string targetId, int vertexCount, long fingerprint)
         {
-            string path = PathFor(targetId);
+            string path = Found(PathFor(targetId));
             if (!File.Exists(path)) return false;
             try
             {
@@ -171,6 +175,7 @@ namespace Orbiters.Mixer.Editor
                     var age = now - File.GetLastWriteTimeUtc(file);
                     bool stale = file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) ? age > TimeSpan.FromMinutes(5)
                         : file.EndsWith(".corrupt", StringComparison.OrdinalIgnoreCase) ? age > olderThan
+                        : file.EndsWith(".previous", StringComparison.OrdinalIgnoreCase) ? age > olderThan && (File.Exists(Path.ChangeExtension(file, null)) || !keep.Contains(Path.ChangeExtension(file, null)))
                         : file.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) && !keep.Contains(file) && age > olderThan;
                     if (stale) { try { File.Delete(file); } catch (Exception) { } }
                 }

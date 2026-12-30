@@ -6,6 +6,11 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.10 — 2026-12-31
+
+- **Autosaves are written even while another program (an antivirus, an indexer) reads the previous one.** Mixer warned that the edits were
+  only in memory; it now tries again, then writes the new autosave beside the old one, which goes only once the new one is in place.
+
 ## 0.3.9 — 2026-12-30
 
 - **The record of an avatar upload no longer holds your computer's user name.** `.unitgit-releases.json`, committed with the project,
