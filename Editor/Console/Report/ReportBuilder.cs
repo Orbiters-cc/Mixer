@@ -378,6 +378,8 @@ namespace Orbiters.Logger.Editor
             {
                 Begin(logs, 0.06f);
                 yield return null;
+                // A report started during reload must include the saved session, even on slow storage.
+                while (LogCapture.Restoring) yield return null;
                 LogReport.Snapshot snapshot = null;
                 context.Logs = Guard(logs, () =>
                 {

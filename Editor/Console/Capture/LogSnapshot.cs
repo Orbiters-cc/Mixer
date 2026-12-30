@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 using UnityEditor;
 
 namespace Orbiters.Logger.Editor
@@ -60,14 +61,23 @@ namespace Orbiters.Logger.Editor
             }
         }
 
-        /// <summary>
-        /// The store saved by this editor session, or null. <paramref name="problem"/> says why a saved session could not
-        /// be read back (null when there was none to read).
-        /// </summary>
-        public static LogStore TryLoad(out SnapshotInfo info, out string problem)
+        // Capture the Unity clock here. Until this task completes the worker alone owns session.
+        public static Task<(LogStore store, SnapshotInfo info, string problem)> LoadAsync()
         {
-            // Nothing is deleted here: the files of the last committed session go only once a later save succeeds.
-            return session.Load(ProcessId, EditorStartTicks, out info, out problem);
+            int id = ProcessId;
+            long start = EditorStartTicks;
+            return Task.Run(() =>
+            {
+                try
+                {
+                    var store = session.Load(id, start, out var info, out var problem);
+                    return (store, info, problem);
+                }
+                catch (Exception exception)
+                {
+                    return (null, null, exception.Message);
+                }
+            });
         }
     }
 }

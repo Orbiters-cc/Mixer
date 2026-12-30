@@ -185,7 +185,10 @@ namespace Orbiters.Logger.Editor
             }
 
             int id = sources.Count;
-            sources.Add(new LogSource(id, key, name, ColorFor(key), AccentKeys.Contains(key)));
+            // Session restore runs on a worker. LogSource.Color resolves the current accent on
+            // demand in the UI, so never read EditorPrefs here for a colour it would ignore.
+            bool accent = AccentKeys.Contains(key);
+            sources.Add(new LogSource(id, key, name, accent ? default : ColorFor(key), accent));
             byKey[key] = id;
         }
 

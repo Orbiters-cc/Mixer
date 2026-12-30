@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -87,13 +88,14 @@ namespace Orbiters.Logger.Editor
             }
             catch (Exception)
             {
-                Store = Store ?? NewStore();
+                Attach(NewStore());
             }
 
             EditorApplication.update += Update;
             AssemblyReloadEvents.beforeAssemblyReload += BeforeReload;
             EditorApplication.quitting += () =>
             {
+                FinishRestore(true);
                 UnityConsole.ShowAll.Release();
                 LogLedger.Save(Store);
                 LogSnapshot.Delete();
@@ -105,7 +107,24 @@ namespace Orbiters.Logger.Editor
         }
 
         /// <summary>The session's logs. Main thread only.</summary>
-        public static LogStore Store { get; private set; }
+        public static LogStore Store
+        {
+            get
+            {
+                // A window can reopen before the first tick. It rebinds when the saved store arrives.
+                if (current == null && restore != null) FinishRestore(false);
+                return current ??= NewStore();
+            }
+            private set => current = value;
+        }
+
+        internal static bool Restoring => restore != null;
+
+        private static LogStore current;
+        private static Task<(LogStore store, SnapshotInfo info, string problem)> restore;
+        private static long started;
+        private static int initialRows;
+        private static string initialAnchor;
 
         /// <summary>New logs were filed, the store was cleared or history arrived. Raised at most once per editor update.</summary>
         public static event Action Changed;
@@ -120,12 +139,41 @@ namespace Orbiters.Logger.Editor
 
         private static void Start()
         {
-            long now = Now;
+            started = Now;
             // An editor that crashed mid-import left Unity's console settings borrowed.
             UnityConsole.ShowAll.Recover();
-            int unityRows = UnityConsole.Total();
-            string anchor = unityRows > 0 ? ConsoleHistory.Anchor(unityRows - 1) : string.Empty;
-            var restored = LogSnapshot.TryLoad(out var info, out string problem);
+            initialRows = UnityConsole.Total();
+            initialAnchor = initialRows > 0 ? ConsoleHistory.Anchor(initialRows - 1) : string.Empty;
+            restore = LogSnapshot.LoadAsync();
+        }
+
+        // Reads and timed updates never wait. Only a synchronous change (clear, compilation, build,
+        // play transition) or domain teardown must finish the read before changing or saving the store.
+        private static bool FinishRestore(bool wait)
+        {
+            var pending = restore;
+            if (pending == null) return true;
+            if (!wait && !pending.IsCompleted) return false;
+            restore = null;
+            try
+            {
+                var result = pending.Result;
+                Restore(result.store, result.info, result.problem);
+            }
+            catch (Exception exception)
+            {
+                if (current == null) Attach(NewStore());
+                Report(exception.GetBaseException());
+            }
+            return true;
+        }
+
+        private static void Restore(LogStore restored, SnapshotInfo info, string problem)
+        {
+            long now = started;
+            int unityRows = initialRows;
+            string anchor = initialAnchor;
+            initialAnchor = null;
             if (problem != null)
             {
                 // One recovery for every abnormal start (no valid head, a head skipped, a save that failed): an empty store
@@ -238,7 +286,7 @@ namespace Orbiters.Logger.Editor
 
         private static void Update()
         {
-            if (reloading || Store == null)
+            if (reloading || !FinishRestore(false))
             {
                 return;
             }
@@ -310,7 +358,7 @@ namespace Orbiters.Logger.Editor
         /// <summary>Files queued logs for up to <paramref name="budgetMs"/> milliseconds (all of them when 0).</summary>
         internal static bool Drain(double budgetMs)
         {
-            if (Store == null || gap != null && !StepGap(budgetMs))
+            if (!FinishRestore(budgetMs == 0d) || gap != null && !StepGap(budgetMs))
             {
                 return false;
             }
@@ -481,6 +529,7 @@ namespace Orbiters.Logger.Editor
         {
             try
             {
+                FinishRestore(true);
                 Store.AddEvent(Now, compileErrors ? SessionEventKind.CompileFailed : SessionEventKind.Compile);
             }
             catch (Exception exception)

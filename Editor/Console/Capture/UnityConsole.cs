@@ -78,7 +78,7 @@ namespace Orbiters.Logger.Editor
 
         private static readonly Func<int> startGettingEntries;
         private static readonly Action endGettingEntries;
-        private static readonly Func<int, object, bool> getEntry;
+        private static readonly Lazy<EntryAccess> access;
         private static readonly LinesDelegate getLines;
         private static readonly CountsDelegate getCounts;
         private static readonly Func<int> getFlags;
@@ -86,14 +86,6 @@ namespace Orbiters.Logger.Editor
         private static readonly Func<string> getFilteringText;
         private static readonly Action<string> setFilteringText;
         private static readonly Action clear;
-        private static readonly Func<object> newEntry;
-        private static readonly Func<object, string> entryMessage;
-        private static readonly Func<object, string> entryFile;
-        private static readonly Func<object, int> entryLine;
-        private static readonly Func<object, int> entryColumn;
-        private static readonly Func<object, int> entryMode;
-        private static readonly Func<object, int> entryInstanceId;
-        private static readonly Func<object, int> entryCallstackStart;
         private static readonly FieldInfo consoleWindowField;
 
         static UnityConsole()
@@ -115,11 +107,13 @@ namespace Orbiters.Logger.Editor
                 endGettingEntries = Bind(entries.GetMethod("EndGettingEntries", Static),
                     () => Expression.Lambda<Action>(Expression.Call(entries.GetMethod("EndGettingEntries", Static))).Compile());
 
-                var row = Expression.Parameter(typeof(int), "row");
-                var boxed = Expression.Parameter(typeof(object), "entry");
-                getEntry = Expression.Lambda<Func<int, object, bool>>(
-                    Expression.Call(entries.GetMethod("GetEntryInternal", Static), row, Expression.Convert(boxed, entryType)), row, boxed).Compile();
+                access = new Lazy<EntryAccess>(() =>
+                {
+                    try { return new EntryAccess(entries, entryType); }
+                    catch (Exception) { return null; }
+                });
 
+                var row = Expression.Parameter(typeof(int), "row");
                 var lines = Expression.Parameter(typeof(int), "lines");
                 var mode = Expression.Parameter(typeof(int).MakeByRefType(), "mode");
                 var text = Expression.Parameter(typeof(string).MakeByRefType(), "text");
@@ -144,6 +138,36 @@ namespace Orbiters.Logger.Editor
                     () => Expression.Lambda<Action<string>>(Expression.Call(entries.GetMethod("SetFilteringText", Static), filter), filter).Compile());
                 clear = Bind(entries.GetMethod("Clear", Static), () => Expression.Lambda<Action>(Expression.Call(entries.GetMethod("Clear", Static))).Compile());
 
+                consoleWindowField = assembly.GetType("UnityEditor.ConsoleWindow")?.GetField("ms_ConsoleWindow", BindingFlags.NonPublic | BindingFlags.Static);
+                Available = true;
+            }
+            catch (Exception)
+            {
+                Available = false;
+            }
+        }
+
+        // A reload anchor reads only Lines. Compile the accessors once, on the first full row.
+        private sealed class EntryAccess
+        {
+            public readonly Func<int, object, bool> getEntry;
+            public readonly Func<object> newEntry;
+            public readonly Func<object, string> entryMessage;
+            public readonly Func<object, string> entryFile;
+            public readonly Func<object, int> entryLine;
+            public readonly Func<object, int> entryColumn;
+            public readonly Func<object, int> entryMode;
+            public readonly Func<object, int> entryInstanceId;
+            public readonly Func<object, int> entryCallstackStart;
+
+            public EntryAccess(Type entries, Type entryType)
+            {
+                const BindingFlags Static = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                var row = Expression.Parameter(typeof(int), "row");
+                var boxed = Expression.Parameter(typeof(object), "entry");
+                getEntry = Expression.Lambda<Func<int, object, bool>>(
+                    Expression.Call(entries.GetMethod("GetEntryInternal", Static), row, Expression.Convert(boxed, entryType)), row, boxed).Compile();
+
                 newEntry = Expression.Lambda<Func<object>>(Expression.Convert(Expression.New(entryType), typeof(object))).Compile();
                 entryMessage = Field<string>(entryType, "message");
                 entryFile = Field<string>(entryType, "file");
@@ -155,12 +179,6 @@ namespace Orbiters.Logger.Editor
                 entryCallstackStart = entryType.GetField("callstackTextStartUTF16", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance) != null
                     ? Field<int>(entryType, "callstackTextStartUTF16")
                     : null;
-                consoleWindowField = assembly.GetType("UnityEditor.ConsoleWindow")?.GetField("ms_ConsoleWindow", BindingFlags.NonPublic | BindingFlags.Static);
-                Available = true;
-            }
-            catch (Exception)
-            {
-                Available = false;
             }
         }
 
@@ -576,13 +594,10 @@ namespace Orbiters.Logger.Editor
         /// </summary>
         public sealed class Reader : IConsoleRows
         {
-            private readonly object entry;
+            private object entry;
             private bool open;
 
-            private Reader()
-            {
-                entry = newEntry();
-            }
+            private Reader() { }
 
             /// <summary>Rows Unity's console shows right now (all entries when <see cref="RowsAreComplete"/>).</summary>
             public int Count { get; private set; }
@@ -619,18 +634,24 @@ namespace Orbiters.Logger.Editor
             public bool TryRead(int row, out UnityConsoleRow result)
             {
                 result = default;
-                if (row < 0 || row >= Count || !getEntry(row, entry))
+                if (row < 0 || row >= Count) return false;
+                var fields = access.Value;
+                if (fields == null) return false;
+                if (entry == null)
                 {
-                    return false;
+                    // The internal constructor can change even when binding the members succeeded.
+                    try { entry = fields.newEntry(); }
+                    catch (Exception) { return false; }
                 }
+                if (!fields.getEntry(row, entry)) return false;
 
-                result.Message = entryMessage(entry) ?? string.Empty;
-                result.File = entryFile(entry);
-                result.Line = entryLine(entry);
-                result.Column = entryColumn(entry);
-                result.Mode = entryMode(entry);
-                result.InstanceId = entryInstanceId(entry);
-                result.CallstackStart = entryCallstackStart != null ? entryCallstackStart(entry) : -1;
+                result.Message = fields.entryMessage(entry) ?? string.Empty;
+                result.File = fields.entryFile(entry);
+                result.Line = fields.entryLine(entry);
+                result.Column = fields.entryColumn(entry);
+                result.Mode = fields.entryMode(entry);
+                result.InstanceId = fields.entryInstanceId(entry);
+                result.CallstackStart = fields.entryCallstackStart != null ? fields.entryCallstackStart(entry) : -1;
                 if (result.CallstackStart < 0)
                 {
                     result.CallstackStart = GuessCallstackStart(result.Message);
