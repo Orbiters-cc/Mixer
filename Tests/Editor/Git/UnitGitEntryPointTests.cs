@@ -60,6 +60,7 @@ namespace Orbiters.UnitGit.Editor.Tests
             ["UnitGitService.IsGitHubCliSignedIn"] = "None", ["UnitGitService.IsGitLabCliAvailable"] = "None", ["UnitGitService.IsGitLabCliSignedIn"] = "None",
             ["UnitGitService.CopyDifference"] = "None", ["UnitGitService.ParseRawCommitForTests"] = "None", ["UnitGitService.RenameCommit"] = "Leased",
             ["UnitGitService.SquashCommits"] = "Leased", ["UnitGitService.SweepScratchRefs"] = "Leased",
+            ["UnitGitService.AuthorName"] = "Reads",
             ["UnitGitService.BuildSnapshot"] = "Reads", ["UnitGitService.CanReturnTo"] = "Reads", ["UnitGitService.Checkout"] = "Leased",
             ["UnitGitService.CherryPick"] = "Leased", ["UnitGitService.Commit"] = "Leased", ["UnitGitService.CommitAmend"] = "Leased",
             ["UnitGitService.CommitLogFormat"] = "None", ["UnitGitService.CreateBranch"] = "Leased", ["UnitGitService.DeleteBranch"] = "Leased",
