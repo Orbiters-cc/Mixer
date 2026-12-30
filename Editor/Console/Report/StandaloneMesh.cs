@@ -72,7 +72,10 @@ namespace Orbiters.Logger.Editor
         {
             try
             {
-                var meta = File.ReadAllText(file + ".meta").Replace("\r\n", "\n");
+                // Shared like the mesh below: on Windows a plain read would have Unity's own save of the .meta refused.
+                string meta;
+                using (var reader = new StreamReader(new FileStream(file + ".meta", FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+                    meta = reader.ReadToEnd().Replace("\r\n", "\n");
                 if (meta.TrimEnd() != "fileFormatVersion: 2\nguid: " + guid +
                     "\nNativeFormatImporter:\n  externalObjects: {}\n  mainObjectFileID: 4300000\n  userData: \n  assetBundleName: \n  assetBundleVariant:") return false;
 
