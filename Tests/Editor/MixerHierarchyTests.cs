@@ -75,6 +75,31 @@ namespace Orbiters.Mixer.Editor.Tests
             Assert.That(model.Verify(filter), Is.Empty);
         }
 
+        // A part moved asks for no new rows, but its picture and those above it are worked out again when next shown.
+        [UnityTest]
+        public System.Collections.IEnumerator AMovedPartMakesThePicturesAboveItBeWorkedOutAgain()
+        {
+            var model = new HierarchyModel();
+            System.Action<Toolkit.Editor.EditorChanges> listen = changes => model.Apply(changes);
+            Toolkit.Editor.EditorChangeBus.Changed += listen;
+            try
+            {
+                model.SetExpanded(root.GetInstanceID(), true);
+                model.Rebuild(new HierarchyFilter());
+                yield return null;
+                Toolkit.Editor.EditorChangeBus.Flush();
+                int before = model.Known(root.GetInstanceID()).PictureRevision;
+                var part = root.transform.Find("Child 0");
+                Undo.RecordObject(part, "Move");
+                part.localPosition += Vector3.up;
+                Undo.FlushUndoRecordObjects();
+                yield return null;
+                Toolkit.Editor.EditorChangeBus.Flush();
+                Assert.That(model.Known(root.GetInstanceID()).PictureRevision, Is.GreaterThan(before));
+            }
+            finally { Toolkit.Editor.EditorChangeBus.Changed -= listen; }
+        }
+
         [Test]
         public void CutThenPasteMovesTheObjectsAndKeepsWhatPointsAtThem()
         {

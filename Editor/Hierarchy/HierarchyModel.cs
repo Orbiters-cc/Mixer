@@ -807,8 +807,10 @@ namespace Orbiters.Mixer.Editor
                     nodes.TryGetValue(t.gameObject.GetInstanceID(), out var node);
                     if (component is Transform)
                     {
-                        // Moving, turning, posing: only a light's ball (and its detail) shows it.
-                        if (node != null && node.Light != null && update == HierarchyUpdate.None) update = HierarchyUpdate.Rebind;
+                        // Moving, turning, posing: only a light's ball (and its detail) shows it at once. The pictures from
+                        // here up are looked at again when their rows are next bound (a pose is part of their key).
+                        if (node == null || node.Light == null) MarkUp(t, Mark.Picture);
+                        else if (update == HierarchyUpdate.None) update = HierarchyUpdate.Rebind;
                         continue;
                     }
                     if (component is Renderer || component is MeshFilter)
