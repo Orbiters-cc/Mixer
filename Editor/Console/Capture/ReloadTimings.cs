@@ -45,6 +45,8 @@ namespace Orbiters.Logger.Editor
         private static double deadline;
         private static double nextPoll;
         private static int busy;
+        // A complete tree was found: foundTree holds it, or null when its text can't be read.
+        private static bool found;
         private static Tree foundTree;
         private static long foundEnd;
         private static TimingProfile measured;
@@ -257,11 +259,19 @@ namespace Orbiters.Logger.Editor
                     return;
                 }
 
-                if (foundTree != null)
+                if (found)
                 {
                     var tree = foundTree;
+                    found = false;
                     foundTree = null;
+                    // Past it in any case: one that can't be read (a message quoting the header) would otherwise be found
+                    // again at every poll, and this reload's own tree after it never.
                     SessionState.SetString(OffsetKey, foundEnd.ToString(CultureInfo.InvariantCulture));
+                    if (tree == null)
+                    {
+                        return;
+                    }
+
                     // Unity's compilation pipeline and type cache need the main thread. A plain engine tree
                     // never asks for an owner, so skip the entire snapshot on an ordinary reload.
                     var sources = tree.NeedsSources ? AssemblySources.Take() : null;
@@ -299,6 +309,7 @@ namespace Orbiters.Logger.Editor
                     if (TryFindBlock(path, offset, length, search, out string block, out long end))
                     {
                         foundEnd = end;
+                        found = true;
                         foundTree = ReadTree(block);
                     }
                 });
