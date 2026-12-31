@@ -6,6 +6,11 @@ modern Hierarchy and Project windows, the Mixer console (a log hub in the Consol
 projects). Nothing re-imports while you edit: edits show live on a working copy of the mesh and are saved as a native
 mesh asset when you commit.
 
+## 0.3.11 — 2026-12-31
+
+- **Uploading an avatar from a project without Git no longer ends with an error in the Console**, and no longer saves the scenes and assets
+  for a commit that could not be made.
+
 ## 0.3.10 — 2026-12-31
 
 - **Autosaves are written even while another program (an antivirus, an indexer) reads the previous one.** Mixer warned that the edits were

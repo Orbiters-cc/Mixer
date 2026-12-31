@@ -230,7 +230,13 @@ namespace Orbiters.UnitGit.Editor
                 return;
             }
 
+            // Before the scenes, the assets or a thumbnail are saved for it.
             string projectRoot = UnitGitService.GetUnityProjectRoot();
+            if (!UnitGitAvatarUpload.Recorded(UnitGitSettings.AvatarUploadCommitEnabled, projectRoot))
+            {
+                return;
+            }
+
             if (UnitGitSettings.AvatarUploadReleaseRowEnabled)
             {
                 context.ThumbnailPath = SaveThumbnailSnapshot(context, projectRoot);

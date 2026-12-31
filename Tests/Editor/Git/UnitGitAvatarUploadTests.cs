@@ -53,6 +53,21 @@ namespace Orbiters.UnitGit.Editor.Tests
             }
         }
 
+        // The setting is on by default: in a project without Git each upload ended with an error in the Console.
+        [Test]
+        public void AnUploadIsOnlyRecordedInAProjectWithARepository()
+        {
+            string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "MixerNoRepository-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(folder);
+            try { Assert.IsFalse(UnitGitAvatarUpload.Recorded(true, folder)); }
+            finally { System.IO.Directory.Delete(folder); }
+            using (var repo = UnitGitTestRepo.Create())
+            {
+                Assert.IsTrue(UnitGitAvatarUpload.Recorded(true, repo.Git.ProjectRoot));
+                Assert.IsFalse(UnitGitAvatarUpload.Recorded(false, repo.Git.ProjectRoot));
+            }
+        }
+
         [Test]
         public void OtherReleasesAreNotUploads()
         {

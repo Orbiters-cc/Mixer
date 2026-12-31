@@ -35,6 +35,12 @@ namespace Orbiters.UnitGit.Editor
             UploadStartedKey, UploadSucceededKey, BundleKey
         };
 
+        /// <summary>
+        /// Whether an upload is recorded in the project's history: not with the setting off, nor in a project without a
+        /// repository, where the setting (on by default) asks for nothing.
+        /// </summary>
+        internal static bool Recorded(bool enabled, string projectRoot) => enabled && UnitGitService.HasRepository(projectRoot);
+
         public UnitGitReleaseEntry Release;
         public string AvatarId = string.Empty;
         public string BlueprintId = string.Empty;
